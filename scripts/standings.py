@@ -65,6 +65,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--league-id", help="default: the current league")
     ap.add_argument("--no-official", action="store_true", help="skip the Sleeper comparison")
+    ap.add_argument("--check", action="store_true",
+                    help="quiet mode for the daily run: print only a problem and exit 1 if a record, PF or PA differs from Sleeper's "
+                         "(0 when everything matches, or while a closed week's total is not stored yet)")
     args = ap.parse_args()
 
     from db_connection import get_connection
@@ -99,6 +102,28 @@ def main():
     cur.close(); conn.close()
 
     stats, games = compute(totals, pairings, closed)
+    rosters = {r for _w, r, _o in pairings}
+    waiting = sorted(w for w in closed if any((w, r) not in totals for r in rosters))
+    if args.check:
+        # A closed week whose totals are not stored yet is not a mismatch: Sleeper's official numbers already include it and ours
+        # will after the next infer run, so the comparison would only be noise. Say so and stop.
+        if waiting or not stats:
+            print(f"standings check: waiting on week(s) {', '.join(map(str, waiting)) or '-'} (verified totals not stored yet); not compared")
+            return
+        bad = []
+        for rid, (ow, ol, ot, opf, opa) in official_standings(league).items():
+            s = stats.get(rid)
+            if s is None:
+                continue
+            if (ow, ol, ot) != (s["w"], s["l"], s["t"]) or abs(s["pf"] - opf) > 0.011 or abs(s["pa"] - opa) > 0.011:
+                bad.append(f"{names.get(rid, rid)}: ours {s['w']}-{s['l']}-{s['t']} PF {s['pf']:.2f} PA {s['pa']:.2f}, "
+                           f"Sleeper {ow}-{ol}-{ot} PF {opf:.2f} PA {opa:.2f}")
+        if bad:
+            print("standings check: our standings differ from Sleeper's official ones (run scripts/standings.py for the games):")
+            print("\n".join("  " + b for b in bad))
+            raise SystemExit(1)
+        print(f"standings check: all {len(stats)} records, PF and PA match Sleeper (weeks {min(closed)}-{max(closed)})")
+        return
     if not stats:
         raise SystemExit("no closed weeks with totals for both teams")
     official = {} if args.no_official else official_standings(league)

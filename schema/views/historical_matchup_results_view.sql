@@ -44,21 +44,34 @@ LEFT JOIN sleeper_users su ON su.league_id = sr.league_id AND su.user_id = sr.ow
 -- unplayed season. Self-updating, no hardcoded league_id list to
 -- maintain.
 
+-- CHANGED 11/11/26: a week's points now come from sleeper_roster_week_totals (written by infer_lock_decisions.py: the sum of the nine
+-- locked games, solved against Sleeper's season total, which does not drift) whenever a verified total exists, and from Sleeper's
+-- matchup points only where none does (a week still in progress, or a past season with no stored totals). Sleeper's matchup points for
+-- a finished week drift (a slot can flicker to 0, a closed week has been seen changing days later), so records built on one read of
+-- them were wrong for 2026-27: scripts/standings.py showed the verified totals reproduce Sleeper's official standings to the cent.
+-- Same table definition as infer_lock_decisions.py, so this file works on a fresh database too.
+CREATE TABLE IF NOT EXISTS sleeper_roster_week_totals (
+    league_id text NOT NULL, season_id text NOT NULL, week_number integer NOT NULL, roster_id integer NOT NULL,
+    final_points numeric NOT NULL, status text, note text, explained_diff numeric NOT NULL DEFAULT 0,
+    recorded_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (league_id, season_id, week_number, roster_id));
+
 CREATE OR REPLACE VIEW historical_matchup_results AS
 SELECT
     fm.league_id,
     fm.week,
     fm.roster_id,
     rl1.current_owner_name AS owner_name,
-    smp1.points AS team_points,
+    COALESCE(wt1.final_points, smp1.points) AS team_points,
     fm.opponent_roster_id,
     rl2.current_owner_name AS opponent_owner_name,
-    smp2.points AS opponent_points,
+    COALESCE(wt2.final_points, smp2.points) AS opponent_points,
     CASE
         WHEN fm.opponent_roster_id IS NULL THEN NULL          -- bye week
-        WHEN smp1.points IS NULL OR smp2.points IS NULL THEN NULL  -- not played / not synced yet
-        WHEN smp1.points > smp2.points THEN 'W'
-        WHEN smp1.points < smp2.points THEN 'L'
+        WHEN COALESCE(wt1.final_points, smp1.points) IS NULL
+          OR COALESCE(wt2.final_points, smp2.points) IS NULL THEN NULL  -- not played / not synced yet
+        WHEN COALESCE(wt1.final_points, smp1.points) > COALESCE(wt2.final_points, smp2.points) THEN 'W'
+        WHEN COALESCE(wt1.final_points, smp1.points) < COALESCE(wt2.final_points, smp2.points) THEN 'L'
         ELSE 'T'
     END AS result
 FROM fantasy_matchups fm
@@ -66,6 +79,10 @@ LEFT JOIN sleeper_matchup_points_latest smp1
     ON smp1.league_id = fm.league_id AND smp1.week = fm.week AND smp1.roster_id = fm.roster_id
 LEFT JOIN sleeper_matchup_points_latest smp2
     ON smp2.league_id = fm.league_id AND smp2.week = fm.week AND smp2.roster_id = fm.opponent_roster_id
+LEFT JOIN sleeper_roster_week_totals wt1
+    ON wt1.league_id = fm.league_id AND wt1.week_number = fm.week AND wt1.roster_id = fm.roster_id
+LEFT JOIN sleeper_roster_week_totals wt2
+    ON wt2.league_id = fm.league_id AND wt2.week_number = fm.week AND wt2.roster_id = fm.opponent_roster_id
 LEFT JOIN sleeper_roster_labels_current rl1
     ON rl1.league_id = fm.league_id AND rl1.roster_id = fm.roster_id
 LEFT JOIN sleeper_roster_labels_current rl2

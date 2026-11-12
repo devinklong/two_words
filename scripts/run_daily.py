@@ -121,6 +121,7 @@ def build_steps(game_date, season_id, week, run_crosswalk, lookback=2):
         ("sleeper injury status", [PY, "scripts/sleeper/ingest_player_status.py"], False),
         ("sleeper lock flags", [PY, "scripts/sleeper/ingest_lock_flags.py", "--season-id", str(season_id)], False),
         ("infer locks from sleeper snapshots", [PY, "scripts/infer_lock_decisions.py", "--season-id", str(season_id)], False),
+        ("standings vs Sleeper", [PY, "scripts/standings.py", "--check"], False),
         ("view nba_week_reconciliation (additive)", [*psql, "-f", "models/nba_week_reconciliation.sql"], False),
         ("independent verify", [PY, "scripts/verify_current_league_independently.py", *wk], False),
         ("current teams table", [*psql, "-f", "schema/tables/nba_player_current_team.sql"], False),
@@ -141,7 +142,7 @@ def build_steps(game_date, season_id, week, run_crosswalk, lookback=2):
 FK_MISSING_PLAYER = re.compile(r"Key \(player_id\)=\((\d+)\) is not present in table \"nba_players\"")
 MAX_HEAL_ROUNDS = 5
 LITE_STEPS = {"game logs", "audit game logs", "view nba_week_reconciliation (additive)", "health summary", "backfill missing players", "technical/flagrant foul scan", "align foul counts with Sleeper", "apply foul penalties to stored scores",
-              "log score corrections", "sleeper crosswalk", "sleeper sync", "table nba_lock_decisions (additive)", "refresh scores saved in nba_lock_decisions", "sleeper lock flags", "infer locks from sleeper snapshots"}
+              "log score corrections", "sleeper crosswalk", "sleeper sync", "table nba_lock_decisions (additive)", "refresh scores saved in nba_lock_decisions", "sleeper lock flags", "infer locks from sleeper snapshots", "standings vs Sleeper"}
 
 
 def run_once(cmd, log):
