@@ -8,14 +8,14 @@ scripts/logs/daily_<date>.log, and finishes with the independent verifier
 and the preflight so there is a single pass/fail summary.
 
 Steps, in order (the ORDER MATTERS -- see docs/daily_runbook.md):
-  0. load_season_schedule.py --write       (full season incl. UPCOMING games; idempotent; must precede game logs)
-  1. load_daily_team_schedule.py           (played games with results; must precede game logs)
+  0. ingest_nba.py season --write          (full season incl. UPCOMING games; idempotent; must precede game logs)
+  1. ingest_nba.py schedule                (played games with results; must precede game logs)
   1b. check_schedule_growth.py             (log only: warns when the NBA schedule grew, e.g. Cup games -> December rebuild)
   2. REFRESH team_schedule_b2b_flags       (matview; the weekly-effective sync reads it and never updates rows it already wrote)
   3. fantasy_weeks.sql                     (additive; no-op unless a season is missing)
-  4. load_players.py                       (offline; game_logs.player_id has a FK to nba_players again, so unknown players must exist first)
-  5. load_daily_game_logs.py <date>        (chains weekly-effective sync + gap_reasons/injuries; a game that fails on an
-                                           unknown rookie is healed via add_player_by_id.py and the loader re-run)
+  4. ingest_nba.py players                 (offline; game_logs.player_id has a FK to nba_players again, so unknown players must exist first)
+  5. ingest_nba.py games <dates>           (chains weekly-effective sync + gap_reasons/injuries; a game that fails on an
+                                           unknown rookie is healed via ingest_nba.py players ID and the loader re-run)
   6. backfill_missing_players.py           (no-op unless game_logs has unknown players)
   7. build_sleeper_player_crosswalk.py     (only if rostered players still lack an nba_player_id)
   8. run_daily_sync.py                     (rosters, matchups, transactions, points snapshots)
@@ -27,9 +27,6 @@ Steps, in order (the ORDER MATTERS -- see docs/daily_runbook.md):
 <date> defaults to YESTERDAY in America/Chicago: run this in the morning
 and it loads last night's games. W is the current fantasy week, looked up
 in fantasy_weeks for today.
-
-ASSUMPTION (not confirmed): load_daily_team_schedule.py takes no arguments.
-Run with --dry-run first, and check that script's header.
 
 Run (from project root):
     python scripts/run_daily.py --dry-run         # print the plan, run nothing
@@ -95,13 +92,13 @@ def build_steps(game_date, season_id, week, run_crosswalk, lookback=2):
     wk = ["--week", str(week)] if week else ["--week", "1"]
     psql = ["psql", "-d", "postgres"]
     return [
-        ("season schedule (full, incl. upcoming)", [PY, "scripts/ingestion/load_season_schedule.py", "--write"], True),
-        ("team schedule (played games)", [PY, "scripts/ingestion/load_daily_team_schedule.py", *window], True),
+        ("season schedule (full, incl. upcoming)", [PY, "scripts/ingest_nba.py", "season", "--write"], True),
+        ("team schedule (played games)", [PY, "scripts/ingest_nba.py", "schedule", *window], True),
         ("schedule growth check (in log)", [PY, "scripts/check_schedule_growth.py", "--season-id", str(season_id)], False),
         ("refresh b2b flags", [*psql, "-c", "REFRESH MATERIALIZED VIEW team_schedule_b2b_flags"], False),
         ("fantasy_weeks (additive)", [*psql, "-f", "schema/tables/fantasy_weeks.sql"], False),
-        ("load players (static list)", [PY, "scripts/ingestion/load_players.py"], False),
-        ("game logs", [PY, "scripts/ingestion/load_daily_game_logs.py", *window], True),
+        ("load players (static list)", [PY, "scripts/ingest_nba.py", "players"], False),
+        ("game logs", [PY, "scripts/ingest_nba.py", "games", *window], True),
         ("backfill missing players", [PY, "scripts/ingestion/backfill_missing_players.py"], True),
         ("technical/flagrant foul scan", [PY, "scripts/backfill_technical_flagrant_fouls.py", "--season-id", str(season_id)], True),
         # Sleeper scores from its own foul counts; where they differ from the NBA play-by-play, Sleeper's count is the one that scores
@@ -125,7 +122,7 @@ def build_steps(game_date, season_id, week, run_crosswalk, lookback=2):
         ("view nba_week_reconciliation (additive)", [*psql, "-f", "models/nba_week_reconciliation.sql"], False),
         ("independent verify", [PY, "scripts/verify_current_league_independently.py", *wk], False),
         ("current teams table", [*psql, "-f", "schema/tables/nba_player_current_team.sql"], False),
-        ("current teams (nba_api snapshot)", [PY, "scripts/ingestion/load_current_teams.py", "--write"], True),
+        ("current teams (nba_api snapshot)", [PY, "scripts/ingest_nba.py", "teams", "--write"], True),
         ("lock signal check (in log)", [*psql, "-c", "SELECT player_stats_source, lock_signal, COUNT(*) FROM game_lock_signal "
                                         f"WHERE season_id = '{season_id}' GROUP BY 1,2 ORDER BY 1,2"], False),
         ("faab balances (in log)", [*psql, "-c", "SELECT roster_id, owner_name, budget, budget_used, remaining, other_budget_movement "
@@ -157,7 +154,7 @@ def run_once(cmd, log):
 def run_step(name, cmd, retry, log, heal_players=False):
     """heal_players: for the game-log loader. That script exits 0 even when a game fails, so
     scan its output; if a game failed on an unknown player_id (a rookie missing from
-    nba_players), add the player via add_player_by_id.py and re-run, up to MAX_HEAL_ROUNDS.
+    nba_players), add the player via ingest_nba.py players ID and re-run, up to MAX_HEAL_ROUNDS.
     Any 'game(s) failed' left over counts as a FAIL."""
     attempts = 2 if retry else 1
     start = time.time()
@@ -174,7 +171,7 @@ def run_step(name, cmd, retry, log, heal_players=False):
                     code = 1  # games failed for some other reason
                     break
                 log.write(f"\n--- healing round {round_no}: adding unknown players {ids} ---\n")
-                add_code, _ = run_once([PY, "scripts/ingestion/add_player_by_id.py", *ids], log)
+                add_code, _ = run_once([PY, "scripts/ingest_nba.py", "players", *ids], log)
                 if add_code != 0:
                     code = 1
                     break
@@ -216,7 +213,7 @@ def main():
     if args.lite:
         steps = [x for x in steps if x[0] in LITE_STEPS]
         at = next((k for k, x in enumerate(steps) if x[0] == "game logs"), 0) + 1
-        steps.insert(at, ("game logs (today)", [PY, "scripts/ingestion/load_daily_game_logs.py", now.date().isoformat()], True))
+        steps.insert(at, ("game logs (today)", [PY, "scripts/ingest_nba.py", "games", now.date().isoformat()], True))
     print(f"Daily run: game date {game_date}, fantasy week {week}, crosswalk: {run_xw}{', lite' if args.lite else ''}")
     if args.backup:
         steps.insert(0, ("backup", ["bash", "-c", f"mkdir -p ~/backups && pg_dump postgres > ~/backups/postgres_{now.date()}.sql"], False))
