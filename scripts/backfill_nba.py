@@ -193,6 +193,8 @@ def cmd_fouls(args):
                      AND (%s::text IS NULL OR gl.season_id = %s)""", (args.season_id, args.season_id))
     games = [r[0] for r in cur.fetchall()]
     print(f"{len(games)} game(s) to scan.")
+    cur.execute("SELECT to_regclass('sleeper_foul_overrides')")
+    has_overrides = cur.fetchone()[0] is not None    # the Sleeper compare creates this table; before that there is nothing to keep fresh
     tech = flag = 0
     failed = []
     for i, gid in enumerate(games, 1):
@@ -205,6 +207,9 @@ def cmd_fouls(args):
                                technical_fouls = EXCLUDED.technical_fouls, flagrant_fouls = EXCLUDED.flagrant_fouls""",
                             (int(pid), gid, c["technical"], c["flagrant"]))
                 tech, flag = tech + c["technical"], flag + c["flagrant"]
+                if has_overrides:    # a rescan changes what the NBA says; the override must remember the new count or compare_fouls will judge by the old one
+                    cur.execute("UPDATE sleeper_foul_overrides SET nba_technical = %s, nba_flagrant = %s WHERE player_id = %s AND game_id = %s",
+                                (c["technical"], c["flagrant"], int(pid), gid))
             cur.execute("INSERT INTO technical_flagrant_scan_log (game_id) VALUES (%s) ON CONFLICT (game_id) DO NOTHING", (gid,))
             conn.commit()                  # the scan log moves only with the counts, so a failed game is simply tried again next run
         except Exception as e:
