@@ -1,6 +1,7 @@
 """NBA ingestion: everything the morning run pulls from nba_api, in one file. Run from the project root:
 
-    python scripts/ingest_nba.py players [ID ...]         new players from the static list (offline), or these NBA ids live
+    python scripts/ingest_nba.py players [ID ...] [--missing]   new players from the static list (offline); or these ids, or every
+                                                         player in game_logs missing from nba_players, from the live endpoint
     python scripts/ingest_nba.py teams [--write]          each player's current team (dry run unless --write)
     python scripts/ingest_nba.py season [--write]         whole-season schedule incl. games not played yet
     python scripts/ingest_nba.py schedule [START [END]]   played games with results; default yesterday
@@ -179,10 +180,11 @@ def sync_weekly_effective(conn):
 
 
 # --- gap reasons: why a player missed a game, from the NBA injury report ---
-def annotate_gaps(conn, date_from=None, date_to=None):
+def annotate_gaps(conn, date_from=None, date_to=None, player_id=None):
     from nbainjuries import injury
-    where = [f"g.game_date {op} %s" for op, v in ((">=", date_from), ("<=", date_to)) if v]
-    params = [v for v in (date_from, date_to) if v]
+    where = [f"g.{col} {op} %s" for col, op, v in (("game_date", ">=", date_from), ("game_date", "<=", date_to),
+                                                      ("player_id", "=", player_id)) if v]
+    params = [v for v in (date_from, date_to, player_id) if v]
     cur = conn.cursor(cursor_factory=NamedTupleCursor)       # rows read as g.player_id, g.last_name and so on
     cur.execute("""SELECT g.player_id, p.first_name, p.last_name, g.team_id, g.game_id, g.game_date
                    FROM team_schedule_gaps g JOIN nba_players p ON p.player_id = g.player_id"""
@@ -321,28 +323,45 @@ def cmd_gaps(args):
 
 
 # --- players and current teams ---
+def add_players(conn, ids):
+    """Insert these NBA player ids from the live endpoint: rookies newer than nba_api's bundled static list."""
+    from nba_api.stats.endpoints import commonplayerinfo
+    cur = conn.cursor()
+    for pid in ids:
+        r = with_retries(lambda: commonplayerinfo.CommonPlayerInfo(player_id=pid, timeout=60).get_data_frames()[0], f"player {pid}")
+        if r.empty:
+            sys.exit(f"commonplayerinfo returned nothing for {pid}")
+        r = r.iloc[0]
+        cur.execute("INSERT INTO nba_players (player_id, full_name, first_name, last_name, is_active) VALUES (%s, %s, %s, %s, %s) "
+                    "ON CONFLICT (player_id) DO NOTHING", (int(pid), r["DISPLAY_FIRST_LAST"], r["FIRST_NAME"], r["LAST_NAME"],
+                                                            str(r["ROSTERSTATUS"]) in ("Active", "1")))
+        print(f"Added {pid}: {r['DISPLAY_FIRST_LAST']}")
+    conn.commit()
+    cur.close()
+
+
 def cmd_players(args):
     conn = get_connection()
-    cur = conn.cursor()
-    if args.ids:                                     # rookies newer than nba_api's bundled list: ask the live endpoint
-        from nba_api.stats.endpoints import commonplayerinfo
-        for pid in args.ids:
-            r = with_retries(lambda: commonplayerinfo.CommonPlayerInfo(player_id=pid, timeout=60).get_data_frames()[0], f"player {pid}")
-            if r.empty:
-                sys.exit(f"commonplayerinfo returned nothing for {pid}")
-            r = r.iloc[0]
-            cur.execute("INSERT INTO nba_players (player_id, full_name, first_name, last_name, is_active) VALUES (%s, %s, %s, %s, %s) "
-                        "ON CONFLICT (player_id) DO NOTHING", (pid, r["DISPLAY_FIRST_LAST"], r["FIRST_NAME"], r["LAST_NAME"],
-                                                                str(r["ROSTERSTATUS"]) in ("Active", "1")))
-            print(f"Added {pid}: {r['DISPLAY_FIRST_LAST']}")
+    ids = list(args.ids)
+    if args.missing:                                 # in game_logs but not in nba_players: a first game that failed the foreign key
+        cur = conn.cursor()
+        cur.execute("""SELECT DISTINCT gl.player_id FROM game_logs gl
+                       LEFT JOIN nba_players p ON p.player_id = gl.player_id WHERE p.player_id IS NULL""")
+        ids += [r[0] for r in cur.fetchall()]
+        cur.close()
+        print(f"{len(ids)} player(s) in game_logs missing from nba_players." if ids else "No missing players.")
+    if ids:
+        add_players(conn, ids)
+        if args.missing:                             # their games may have been skipped while they were unknown
+            print(f"Weekly-effective sync: {sync_weekly_effective(conn)} new row(s).")
+    elif not args.missing:
+        from nba_api.stats.static import players
+        rows = [(p["id"], p["full_name"], p["first_name"], p["last_name"], p["is_active"]) for p in players.get_players()]
+        cur = conn.cursor()
+        execute_values(cur, "INSERT INTO nba_players (player_id, full_name, first_name, last_name, is_active) VALUES %s "
+                            "ON CONFLICT (player_id) DO NOTHING", rows)
+        print(f"{len(rows)} players in the static list; {cur.rowcount} new.")
         conn.commit()
-        return conn.close()
-    from nba_api.stats.static import players
-    rows = [(p["id"], p["full_name"], p["first_name"], p["last_name"], p["is_active"]) for p in players.get_players()]
-    execute_values(cur, "INSERT INTO nba_players (player_id, full_name, first_name, last_name, is_active) VALUES %s "
-                        "ON CONFLICT (player_id) DO NOTHING", rows)
-    print(f"{len(rows)} players in the static list; {cur.rowcount} new.")
-    conn.commit()
     conn.close()
 
 
@@ -440,6 +459,7 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("players")
     p.add_argument("ids", nargs="*", type=int, help="NBA player ids to add live; none = load the static list")
+    p.add_argument("--missing", action="store_true", help="add every player found in game_logs but not in nba_players")
     p.set_defaults(fn=cmd_players)
     p = sub.add_parser("teams")
     p.add_argument("--write", action="store_true")

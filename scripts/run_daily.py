@@ -16,7 +16,7 @@ Steps, in order (the ORDER MATTERS -- see docs/daily_runbook.md):
   4. ingest_nba.py players                 (offline; game_logs.player_id has a FK to nba_players again, so unknown players must exist first)
   5. ingest_nba.py games <dates>           (chains weekly-effective sync + gap_reasons/injuries; a game that fails on an
                                            unknown rookie is healed via ingest_nba.py players ID and the loader re-run)
-  6. backfill_missing_players.py           (no-op unless game_logs has unknown players)
+  6. ingest_nba.py players --missing       (no-op unless game_logs has unknown players)
   7. build_sleeper_player_crosswalk.py     (only if rostered players still lack an nba_player_id)
   8. run_daily_sync.py                     (rosters, matchups, transactions, points snapshots)
   9. verify_current_league_independently.py --week W
@@ -99,8 +99,8 @@ def build_steps(game_date, season_id, week, run_crosswalk, lookback=2):
         ("fantasy_weeks (additive)", [*psql, "-f", "schema/tables/fantasy_weeks.sql"], False),
         ("load players (static list)", [PY, "scripts/ingest_nba.py", "players"], False),
         ("game logs", [PY, "scripts/ingest_nba.py", "games", *window], True),
-        ("backfill missing players", [PY, "scripts/ingestion/backfill_missing_players.py"], True),
-        ("technical/flagrant foul scan", [PY, "scripts/backfill_technical_flagrant_fouls.py", "--season-id", str(season_id)], True),
+        ("backfill missing players", [PY, "scripts/ingest_nba.py", "players", "--missing"], True),
+        ("technical/flagrant foul scan", [PY, "scripts/backfill_nba.py", "fouls", "--season-id", str(season_id)], True),
         # Sleeper scores from its own foul counts; where they differ from the NBA play-by-play, Sleeper's count is the one that scores
         ("align foul counts with Sleeper", [PY, "scripts/sleeper/compare_fouls_with_sleeper.py", "--season-id", str(season_id), "--apply"], True),
         ("apply foul penalties to stored scores", [*psql, "-c",

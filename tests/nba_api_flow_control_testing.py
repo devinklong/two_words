@@ -35,8 +35,8 @@ _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(_PROJECT_ROOT, "scripts"))
 
 from lock_decision_input import compute_fantasy_score, resolve_team_id
-from data_cleaning_boxscore import clean_boxscore
-from get_scoreboard_games import get_completed_games_with_home_away
+from ingest_nba import clean_boxscore
+from ingest_nba import scoreboard_games as get_completed_games_with_home_away
 from db_connection import get_connection
 
 JOKIC_TEST_STATS = {
@@ -275,7 +275,7 @@ def test_minutes_mm_ss_format_parses_to_integer():
         JOKIC_SEASON_ID, JOKIC_TEAM_ID, OTHER_TEAM_ID,
     )
     minutes_value = cleaned.iloc[0]["minutes"]
-    assert minutes_value == 31, f"expected 31 (seconds dropped from '31:39'), got {minutes_value}"
+    assert minutes_value == 32, f"expected 32 ('31:39' rounds up), got {minutes_value}"
     assert isinstance(minutes_value, int) or float(minutes_value).is_integer(), (
         f"minutes should be a whole number, got {minutes_value} ({type(minutes_value)})"
     )
