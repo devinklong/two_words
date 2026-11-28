@@ -3,6 +3,7 @@
     python scripts/calibrate.py grid                       try every (floor, ceiling multiplier) on the TRAIN seasons
     python scripts/calibrate.py validate FLOOR MULT        one chosen pair on the held-out VALIDATE seasons (e.g. 35 0.5)
     python scripts/calibrate.py fit                        fit the hold-value curve per tier and save it to hold_value_curve_params_by_tier
+    python scripts/calibrate.py rebuild                    rebuild the WHOLE lock/hold pipeline (views, hold curve, lock signal) in dependency order
 
 The lock bar is lock_bar(avg, stddev, floor, mult) = GREATEST(floor, avg + mult * stddev), the SQL function that game_lock_signal uses. `grid` and
 `validate` replay every player-week of a fixed pool (K_POOL, T_POOL) and compare three ways of banking a score: the POLICY (lock the first game at or above
@@ -11,9 +12,16 @@ judge a (floor, mult) pair by. The pool stays fixed across the search on purpose
 a smaller, more elite population. `validate` is manual on purpose: letting the search validate itself would defeat the held-out split.
 `fit` fits hold_wins_pct(k) = a * (1 - (1 - b)^k) per tier on the games below the player's own bar with 1 to 4 games left (fitting on all games
 under-predicted real hold value by 10 to 16 points). percentage_to_lock.sql reads the saved parameters.
+`rebuild` is one connected tree rooted at game_fantasy_scores (Postgres's own CASCADE notice proved it is not two chains): it stops BEFORE any drop
+if a view outside the expected set hangs off the root, runs each SQL file with its output saved to scripts/logs/, confirms each step by checking the
+object it builds exists, runs `fit` in the middle, then checks the result against known-good numbers (loose; `verify.py golden` is the exact check).
 """
 import argparse
 import itertools
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 from common import REPLACEMENT_LEVEL, TRAIN_SEASONS, VALIDATE_SEASONS, get_connection
 
@@ -247,6 +255,222 @@ def cmd_fit(args):
     print("\nDone. Rerun percentage_to_lock.sql's verification queries to confirm the corrected curves are live.")
 
 
+# --- rebuild: the whole lock/hold pipeline, in dependency order ---
+
+REBUILD_STEPS = [          # (file, object it must create, kind): the one true dependency order, a single tree rooted at game_fantasy_scores
+    ("schema/views/sleeper_scoring_constants_view.sql", "sleeper_scoring_constants", "view"),
+    ("schema/views/game_fantasy_scores_view.sql", "game_fantasy_scores", "view"),
+    ("schema/views/player_season_fantasy_stats_view.sql", "player_season_fantasy_stats", "view"),
+    ("models/player_tiers.sql", "player_tiers", "view"),
+    ("schema/views/game_fantasy_scores_weekly_view.sql", "game_fantasy_scores_weekly", "view"),
+    ("schema/views/game_fantasy_scores_weekly_context_view.sql", "game_fantasy_scores_weekly_full", "view"),
+    ("schema/views/nba_player_tiers_in_use.sql", "nba_player_tiers_in_use", "view"),
+]
+SYNC_FILE = "schema/tables/sync_game_fantasy_scores_weekly_effective.sql"      # run after the views above, then checked for catch-up
+PCT_FILE = ("models/percentage_to_lock.sql", "hold_value_curve_params_by_tier", "table")
+LOCK_STEPS = [             # after the hold-value curve is fitted
+    ("models/ownable_player_pool.sql", "ownable_player_pool", "view"),
+    ("models/lock_bar_function.sql", "lock_bar", "function"),
+    ("models/game_lock_signal.sql", "game_lock_signal", "view"),
+    ("models/nba_lock_win_rate.sql", "nba_lock_win_rate", "view"),
+    ("models/nba_lock_decision_outcomes.sql", "nba_lock_decision_outcomes", "view"),
+]
+# Known-good numbers (moved 8/23/26 after two confirmed formula fixes: technical/flagrant -2.0 and the ownable_player_pool historical-season bug).
+# Loose on purpose: the split includes the live season, which grows daily. `verify.py golden` is the exact comparison.
+EXPECTED_SPLIT = {"HOLD": 52.7, "LOCK": 24.3, "PASS": 23.0}
+EXPECTED_JOKIC_LOCK_BAR = 79.465
+JOKIC_PLAYER_ID = 203999
+# Views that legitimately sit below sleeper_scoring_constants (the root). The root files drop them with CASCADE on purpose; every one is recreated
+# by a step above. If a NEW view gets built on this tree, add it to the rebuild and to this set.
+# Views that legitimately sit below sleeper_scoring_constants (the root of the tree). The root files drop them with CASCADE on purpose;
+# every one of them is recreated by a step in main(). If a NEW view gets built on this tree, add it to the rebuild and to this list.
+EXPECTED_ROOT_DEPENDENTS = {
+    "game_fantasy_scores", "game_fantasy_scores_weekly", "game_fantasy_scores_weekly_context",
+    "game_fantasy_scores_weekly_full", "game_fantasy_scores_weekly_percentage_to_lock", "game_lock_signal",
+    "nba_lock_win_rate", "nba_player_tiers_in_use", "ownable_player_pool", "player_season_fantasy_stats", "player_tiers",
+}
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DB_NAME = os.environ.get("DB_NAME", "postgres")
+LOG_DIR = ROOT / "scripts" / "logs"
+
+
+def run_psql_quiet(sql_file):
+    """Runs a .sql file via psql and saves ALL its output to scripts/logs/<file>.log instead of the terminal: several files end with
+    verification queries that print thousands of rows (expected, not a bug). The exit code is not trusted either: those trailing queries
+    are for a human, so each step is judged by whether the object it builds exists."""
+    LOG_DIR.mkdir(exist_ok=True)
+    log_path = LOG_DIR / f"{Path(sql_file).name}.log"
+    # -v rebuild_lock_pipeline=1 lifts the guard at the top of the files that drop views with dependents (they refuse to run alone)
+    result = subprocess.run(["psql", "-d", DB_NAME, "-v", "rebuild_lock_pipeline=1", "-f", str(ROOT / sql_file)], capture_output=True, text=True)
+    log_path.write_text(result.stdout + result.stderr)
+    return log_path
+
+
+def object_exists(cur, name, kind):
+    if kind == "table":
+        cur.execute(
+            "SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name=%s",
+            (name,),
+        )
+    elif kind == "view":
+        cur.execute(
+            "SELECT 1 FROM information_schema.views WHERE table_schema='public' AND table_name=%s",
+            (name,),
+        )
+    else:  # function
+        cur.execute(
+            "SELECT 1 FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname=%s",
+            (name,),
+        )
+    return cur.fetchone() is not None
+
+
+def run_step(sql_file, expect_name, expect_kind):
+    print(f"Running {sql_file}...")
+    log_path = run_psql_quiet(sql_file)
+
+    conn = get_connection()
+    cur = conn.cursor()
+    ok = object_exists(cur, expect_name, expect_kind)
+    cur.close()
+    conn.close()
+
+    if not ok:
+        print(f"STOP: {expect_name} ({expect_kind}) does not exist after running {sql_file}.")
+        print(f"  full output: {log_path}")
+        sys.exit(1)
+    print(f"  confirmed: {expect_name} exists. (full output: {log_path})")
+
+
+def verify_params_populated():
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT COUNT(*) FROM hold_value_curve_params_by_tier")
+    populated = cur.fetchone()[0] > 0
+    cur.close()
+    conn.close()
+
+    if not populated:
+        print("FAIL: hold_value_curve_params_by_tier exists but is EMPTY -- "
+              "calibrate.py fit did not populate it.")
+        return False
+    print("PASS: hold_value_curve_params_by_tier is populated.")
+    return True
+
+
+def verify_effective_table_caught_up():
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT COUNT(*) FROM game_fantasy_scores_weekly_full")
+    full_count = cur.fetchone()[0]
+    cur.execute("SELECT COUNT(*) FROM game_fantasy_scores_weekly_effective")
+    effective_count = cur.fetchone()[0]
+    cur.close()
+    conn.close()
+
+    gap = full_count - effective_count
+    print(f"full view count: {full_count} | effective table count: {effective_count} | gap: {gap}")
+    if gap != 0:
+        print("FAIL: game_fantasy_scores_weekly_effective has not caught up.")
+        return False
+    print("PASS: effective table fully caught up.")
+    return True
+
+
+def verify_against_known_good():
+    conn = get_connection()
+    cur = conn.cursor()
+
+    cur.execute("""
+        SELECT lock_signal, ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (), 1) AS pct
+        FROM game_lock_signal
+        GROUP BY lock_signal
+    """)
+    actual_split = {row[0]: float(row[1]) for row in cur.fetchall()}
+
+    cur.execute("""
+        SELECT lock_bar FROM game_lock_signal
+        WHERE player_id = %s AND game_date = '2024-11-22'
+        LIMIT 1
+    """, (JOKIC_PLAYER_ID,))
+    row = cur.fetchone()
+    actual_jokic_lock_bar = float(row[0]) if row else None
+
+    cur.close()
+    conn.close()
+
+    print(f"\nLOCK/HOLD/PASS split -- expected {EXPECTED_SPLIT}, got {actual_split}")
+    print(f"Jokić lock_bar -- expected {EXPECTED_JOKIC_LOCK_BAR}, got {actual_jokic_lock_bar}")
+
+    split_ok = all(
+        key in actual_split and abs(actual_split[key] - expected) < 0.5
+        for key, expected in EXPECTED_SPLIT.items()
+    )
+    jokic_ok = actual_jokic_lock_bar is not None and abs(actual_jokic_lock_bar - EXPECTED_JOKIC_LOCK_BAR) < 0.001
+
+    if not split_ok:
+        print("FAIL: LOCK/HOLD/PASS split does not match the known-good values.")
+    if not jokic_ok:
+        print("FAIL: Jokić lock_bar does not match the known-good value.")
+
+    return split_ok and jokic_ok
+
+
+def check_no_unexpected_dependents():
+    """Stops BEFORE any drop if a view outside EXPECTED_ROOT_DEPENDENTS is built on the root, since CASCADE would delete it silently."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        WITH RECURSIVE dep(oid, name) AS (
+            SELECT c.oid, c.relname::text FROM pg_class c
+             WHERE c.relname = 'sleeper_scoring_constants' AND c.relnamespace = 'public'::regnamespace
+            UNION
+            SELECT dc.oid, dc.relname::text FROM dep
+              JOIN pg_depend d ON d.refobjid = dep.oid AND d.classid = 'pg_rewrite'::regclass
+              JOIN pg_rewrite r ON r.oid = d.objid
+              JOIN pg_class dc ON dc.oid = r.ev_class
+             WHERE dc.oid <> dep.oid)
+        SELECT name FROM dep""")
+    found = {row[0] for row in cur.fetchall()} - {"sleeper_scoring_constants"}
+    cur.close()
+    conn.close()
+    extras = sorted(found - EXPECTED_ROOT_DEPENDENTS)
+    if extras:
+        print("STOP: these views are built on the lock pipeline tree but are not in the rebuild, and the root drop would delete them:")
+        for name in extras:
+            print(f"  {name}")
+        print("Add each to the rebuild order and to EXPECTED_ROOT_DEPENDENTS, then rerun. Nothing was dropped.")
+        sys.exit(1)
+    print(f"  checked: {len(found)} dependent views, all expected.")
+
+
+def cmd_rebuild(args):
+    check_no_unexpected_dependents()
+    for sql_file, name, kind in REBUILD_STEPS:
+        run_step(sql_file, name, kind)
+    print(f"Running {SYNC_FILE}...")
+    log_path = run_psql_quiet(SYNC_FILE)
+    print(f"  done. (full output: {log_path})")
+    if not verify_effective_table_caught_up():
+        sys.exit(1)
+
+    run_step(*PCT_FILE)
+    print("Running calibrate.py fit...")
+    subprocess.run([sys.executable, str(ROOT / "scripts" / "calibrate.py"), "fit"], check=True)
+    if not verify_params_populated():
+        sys.exit(1)
+    for sql_file, name, kind in LOCK_STEPS:
+        run_step(sql_file, name, kind)
+
+    print("\nRunning final regression check against known-good values...")
+    if not verify_against_known_good():
+        print("\nRebuild ran without errors, but the RESULTING NUMBERS don't match the known-good baseline. Do not trust this output until investigated.")
+        sys.exit(1)
+    print("\nFull pipeline rebuild complete and verified against known-good baseline.")
+
+
 # --- command line ---
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -257,6 +481,7 @@ def main():
     p.add_argument("mult", type=float)
     p.set_defaults(fn=cmd_validate)
     sub.add_parser("fit").set_defaults(fn=cmd_fit)
+    sub.add_parser("rebuild").set_defaults(fn=cmd_rebuild)
     args = ap.parse_args()
     args.fn(args)
 

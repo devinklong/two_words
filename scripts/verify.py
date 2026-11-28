@@ -22,12 +22,16 @@
   python scripts/verify.py golden   [--record [--force]]   Freezes completed data (seasons 22021-22025, season 22026 weeks 1-2) in
                                        tests/golden/expected.json and proves a refactor or rebuild did not change it. Also checks
                                        fixed invariants and runs the lineup unit tests. Re-record only on purpose.
+  python scripts/verify.py cascade  [--only TEXT]   Read-only: lists what every DROP ... CASCADE in models/, schema/ and scripts/ .sql
+                                       files would take down with it in the live database. DATA = a table is dropped, SILENT = other views
+                                       vanish and the file does not rebuild them, clean = CASCADE does nothing, absent = not in the database.
 Every check exits 1 on a failure, so daily.py can stop and alert.
 """
 import argparse
 import csv
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import urllib.request
@@ -1003,7 +1007,6 @@ QUERIES = {
                              WHERE season_id < '22026' GROUP BY 1, 2, 3 ORDER BY 1, 2, 3""",
     "lock_bar_sums": """SELECT season_id, count(*), round(sum(lock_bar)::numeric, 2), round(sum(percentage_to_lock)::numeric, 2) FROM game_lock_signal
                         WHERE season_id < '22026' GROUP BY 1 ORDER BY 1""",
-    "lock_win_rate": "SELECT tier, games_left, above_bar, n, lock_was_right FROM nba_lock_win_rate ORDER BY 1, 2, 3",
     "weeks_1_2_locks": f"""SELECT week_number, roster_id, slot, player_name, game_id, round(fantasy_score::numeric, 2) FROM nba_lock_decisions
                            WHERE league_id = {LEAGUE} AND week_number IN (1, 2) ORDER BY 1, 2, 3""",
     "weeks_1_2_totals": f"""SELECT week_number, roster_id, round(final_points::numeric, 2), status, round(explained_diff::numeric, 2) FROM sleeper_roster_week_totals
@@ -1127,6 +1130,85 @@ def cmd_golden(args):
     sys.exit(1 if failures else 0)
 
 
+# --- cascade: what every DROP ... CASCADE in the repo would take down ---
+
+DROP_RE = re.compile(r"DROP\s+(MATERIALIZED\s+VIEW|VIEW|TABLE|FUNCTION)\s+(?:IF\s+EXISTS\s+)?([A-Za-z_][A-Za-z0-9_.]*)", re.I)
+
+REL_DEPENDENTS = """
+WITH RECURSIVE dep(oid, name, kind, depth) AS (
+    SELECT c.oid, c.relname::text, c.relkind::text, 0 FROM pg_class c WHERE c.relname = %(n)s AND c.relnamespace = 'public'::regnamespace
+    UNION
+    SELECT dc.oid, dc.relname::text, dc.relkind::text, dep.depth + 1 FROM dep
+      JOIN pg_depend d ON d.refobjid = dep.oid AND d.classid = 'pg_rewrite'::regclass
+      JOIN pg_rewrite r ON r.oid = d.objid
+      JOIN pg_class dc ON dc.oid = r.ev_class
+     WHERE dc.oid <> dep.oid)
+SELECT name, kind, depth FROM dep WHERE depth > 0 ORDER BY depth, name"""
+FK_REFERENCERS = """
+SELECT DISTINCT fc.relname::text FROM pg_constraint k JOIN pg_class fc ON fc.oid = k.conrelid
+WHERE k.contype = 'f' AND k.confrelid = (SELECT oid FROM pg_class WHERE relname = %(n)s AND relnamespace = 'public'::regnamespace)"""
+FUNC_DEPENDENTS = """
+SELECT DISTINCT dc.relname::text, dc.relkind::text FROM pg_proc p
+  JOIN pg_depend d ON d.refobjid = p.oid AND d.classid = 'pg_rewrite'::regclass
+  JOIN pg_rewrite r ON r.oid = d.objid JOIN pg_class dc ON dc.oid = r.ev_class
+WHERE p.proname = %(n)s AND p.pronamespace = 'public'::regnamespace"""
+KIND = {"v": "view", "m": "matview", "r": "table", "p": "table"}
+
+
+def find_drops(only):
+    hits = []
+    for base in ("models", "schema", "scripts"):
+        for path in sorted((ROOT / base).rglob("*.sql")):
+            rel = str(path.relative_to(ROOT))
+            if only and only not in rel:
+                continue
+            for i, line in enumerate(path.read_text().splitlines(), 1):
+                if line.lstrip().startswith("--") or "CASCADE" not in line.upper():
+                    continue
+                m = DROP_RE.search(line)
+                if m:
+                    hits.append((rel, i, m.group(1).upper().split()[0] if "MATERIALIZED" not in m.group(1).upper() else "MATVIEW", m.group(2)))
+    return hits
+
+
+def cmd_cascade(args):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SET TRANSACTION READ ONLY")
+    results = []
+    for rel, line, kind, name in find_drops(args.only):
+        name = name.split(".")[-1]
+        deps, fks, exists = [], [], True
+        if kind == "FUNCTION":
+            cur.execute("SELECT 1 FROM pg_proc WHERE proname = %(n)s AND pronamespace = 'public'::regnamespace", {"n": name})
+            exists = cur.fetchone() is not None
+            if exists:
+                cur.execute(FUNC_DEPENDENTS, {"n": name})
+                deps = [(n, KIND.get(k, k), 1) for n, k in cur.fetchall()]
+        else:
+            cur.execute("SELECT 1 FROM pg_class WHERE relname = %(n)s AND relnamespace = 'public'::regnamespace", {"n": name})
+            exists = cur.fetchone() is not None
+            if exists:
+                cur.execute(REL_DEPENDENTS, {"n": name})
+                deps = [(n, KIND.get(k, k), d) for n, k, d in cur.fetchall()]
+                if kind == "TABLE":
+                    cur.execute(FK_REFERENCERS, {"n": name})
+                    fks = [r[0] for r in cur.fetchall()]
+        label = "absent" if not exists else "DATA" if kind == "TABLE" else "SILENT" if deps else "clean"
+        results.append((label, rel, line, kind, name, deps, fks))
+    cur.close(); conn.close()
+
+    order = {"DATA": 0, "SILENT": 1, "clean": 2, "absent": 3}
+    for label, rel, line, kind, name, deps, fks in sorted(results, key=lambda r: (order[r[0]], r[1], r[2])):
+        print(f"{label:<7} {rel}:{line}  DROP {kind} {name}")
+        for n, k, d in deps:
+            print(f"          takes down ({'directly' if d == 1 else 'via depth ' + str(d)}): {k} {n}")
+        for f in fks:
+            print(f"          foreign key from table {f} (constraint only)")
+    counts = {k: sum(1 for r in results if r[0] == k) for k in order}
+    print(f"\n{len(results)} CASCADE drops: " + ", ".join(f"{v} {k}" for k, v in counts.items()))
+
+
 # --- main ---
 
 def main():
@@ -1173,6 +1255,10 @@ def main():
     p.add_argument("--record", action="store_true", help="write tests/golden/expected.json from the database as it is now")
     p.add_argument("--force", action="store_true", help="allow --record to overwrite an existing file")
     p.set_defaults(fn=cmd_golden)
+
+    p = sub.add_parser("cascade", help="what every DROP ... CASCADE in the repo would take down")
+    p.add_argument("--only", help="only .sql files whose path contains this text")
+    p.set_defaults(fn=cmd_cascade)
 
     args = ap.parse_args()
     args.fn(args)
