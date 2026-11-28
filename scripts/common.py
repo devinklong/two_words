@@ -20,11 +20,11 @@ REAL_TEAM_IDS = set(range(1610612737, 1610612767))   # the 30 NBA franchises
 
 
 def get_connection():
-    """One Postgres connection. DB_NAME picks the database: unset = live, DB_NAME=two_words_dev = the sandbox copy."""
+    """One Postgres connection. DB_NAME picks the database: DB_NAME=two_words_dev = the sandbox copy; default two_words."""
     return psycopg2.connect(
         host=os.environ.get("DB_HOST", "127.0.0.1"),
         port=int(os.environ.get("DB_PORT", 5432)),
-        dbname=os.environ.get("DB_NAME", "postgres"),
+        dbname=os.environ.get("DB_NAME", "two_words"),
         user=os.environ.get("DB_USER", "devinlong"),
     )
 

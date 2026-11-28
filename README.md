@@ -56,7 +56,7 @@ python tests/test_pipeline.py              # unit tests
 DB_NAME=two_words_dev python scripts/calibrate.py rebuild   # rebuild the lock tree on a sandbox copy
 ```
 
-`DB_NAME` selects the database for every script (default `postgres`). Try changes on a copy first. Day-to-day operation: [docs/runbook.md](docs/runbook.md). What must never be broken: [docs/rules.md](docs/rules.md).
+`DB_NAME` selects the database for every script (default `two_words`). Try changes on a copy first. Day-to-day operation: [docs/runbook.md](docs/runbook.md). What must never be broken: [docs/rules.md](docs/rules.md).
 
 ## License
 

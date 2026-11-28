@@ -13,7 +13,7 @@ Six files in `schema/` build everything. All are safe to re-run except the two g
 
 Some tables are created inline by the script that owns them: `nba_game_log_audit`, `sleeper_foul_overrides`, `player_absences`, `game_score_corrections`, `game_log_changes`, `nba_schedule_count_log`, `nba_player_season_bio`, `nba_player_season_minutes`, `nba_draft_history`, the Sleeper draft and injury tables, `sleeper_game_map`, `sleeper_lock_flags`, `sleeper_player_ids`, `sleeper_roster_week_totals`.
 
-Naming: `nba_players` (was `players`). Anything generic in the shared `postgres` database gets an `nba_` prefix until the project has its own database.
+Naming: `nba_players` (was `players`).
 
 ## Lock pipeline (one tree)
 
@@ -60,7 +60,7 @@ Rectangles are stored tables, rounded shapes are views, hexagons are scripts. Th
 ## Regenerating the constraint list
 
 ```bash
-psql postgres -c "
+psql two_words -c "
 SELECT tc.table_name, tc.constraint_type, kcu.column_name, ccu.table_name AS references_table
 FROM information_schema.table_constraints tc
 JOIN information_schema.key_column_usage kcu USING (constraint_name)

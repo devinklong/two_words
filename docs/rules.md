@@ -30,7 +30,7 @@ What the pipeline must keep true. Most of these exist because a silent wrong num
 - Multi-step Sleeper loads (`league`) are one all-or-nothing transaction.
 - Sleeper JSONB is checked with `jsonb_typeof`, not raw casts (a JSON null is not SQL NULL; `fga` once arrived as -.44999...).
 - `daily.py` steps run in a fixed order and stop at the first failure so a broken load cannot feed the next step. Order is explained in the runbook.
-- Database: `postgres` is shared with other projects (eredivisie_scout, data_sci schema). Never touch those. Develop against `two_words_dev`.
+- Database: the project lives in its own database, `two_words` (moved out of the shared `postgres` on 11/28/26). `postgres` still holds the other projects (eredivisie_scout, data_sci schema): never touch it. Develop against `two_words_dev`.
 - Constants (train/validate seasons, replacement level 30, max week 24) live in `common.py`.
 - Verification means checking every season and every row class, not just the new case: the pool regression of 8/23/26 passed a check that only looked at the current season.
 

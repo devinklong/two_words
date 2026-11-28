@@ -287,7 +287,7 @@ EXPECTED_ROOT_DEPENDENTS = {
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DB_NAME = os.environ.get("DB_NAME", "postgres")
+DB_NAME = os.environ.get("DB_NAME", "two_words")
 LOG_DIR = ROOT / "scripts" / "logs"
 
 

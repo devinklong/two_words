@@ -23,11 +23,11 @@ Morning run: loads yesterday's games (date defaults to yesterday in America/Chic
 
 ## First morning of a season (manual, with checkpoints)
 
-1. Backup: `mkdir -p ~/backups && pg_dump postgres > ~/backups/postgres_$(date +%F)_pre_load.sql`
-2. Tables and views (additive): `psql -d postgres -f schema/tables.sql` then `psql -d postgres -f schema/league_views.sql`
+1. Backup: `mkdir -p ~/backups && pg_dump two_words > ~/backups/two_words_$(date +%F)_pre_load.sql`
+2. Tables and views (additive): `psql -d two_words -f schema/tables.sql` then `psql -d two_words -f schema/league_views.sql`
 3. Schedules: `python scripts/ingest_nba.py season --write` then `python scripts/ingest_nba.py schedule`. The season loader pulls the full schedule from ScheduleLeagueV2, skips TBD placeholder games (team id 0) and accepts 78-82 games per team as long as all 30 teams have the same count. The NBA Cup knockout games appear in late Nov to early Dec. Check: `SELECT season_id, MIN(game_date), MAX(game_date), COUNT(*), COUNT(wl) FROM team_schedule GROUP BY 1`.
-4. Refresh b2b: `psql -d postgres -c "REFRESH MATERIALIZED VIEW team_schedule_b2b_flags"`
-5. Fantasy weeks (additive): `psql -d postgres -f schema/fantasy_weeks.sql`. The first game's Monday must equal the seeded week 1 start; if earlier, reseed.
+4. Refresh b2b: `psql -d two_words -c "REFRESH MATERIALIZED VIEW team_schedule_b2b_flags"`
+5. Fantasy weeks (additive): `psql -d two_words -f schema/fantasy_weeks.sql`. The first game's Monday must equal the seeded week 1 start; if earlier, reseed.
 6. Players: `python scripts/ingest_nba.py players`
 7. Games: `python scripts/ingest_nba.py games 2026-10-20`. Read its output for "game(s) failed". It chains the weekly-effective sync and injury reasons.
 8. Players missing from game_logs: `python scripts/ingest_nba.py players --missing` (usually a no-op).
