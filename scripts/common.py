@@ -36,7 +36,7 @@ def get_current_season_id(conn):
     row = cur.fetchone()
     cur.close()
     if row is None:
-        raise RuntimeError("current_season_config has no row: deploy schema/tables/create_tables.sql first")
+        raise RuntimeError("current_season_config has no row: deploy schema/tables.sql first")
     return row[0]
 
 

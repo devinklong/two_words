@@ -22,7 +22,7 @@
   python scripts/verify.py golden   [--record [--force]]   Freezes completed data (seasons 22021-22025, season 22026 weeks 1-2) in
                                        tests/golden/expected.json and proves a refactor or rebuild did not change it. Also checks
                                        fixed invariants and runs the unit tests. Re-record only on purpose.
-  python scripts/verify.py cascade  [--only TEXT]   Read-only: lists what every DROP ... CASCADE in models/, schema/ and scripts/ .sql
+  python scripts/verify.py cascade  [--only TEXT]   Read-only: lists what every DROP ... CASCADE in schema/ and scripts/ .sql
                                        files would take down with it in the live database. DATA = a table is dropped, SILENT = other views
                                        vanish and the file does not rebuild them, clean = CASCADE does nothing, absent = not in the database.
 Every check exits 1 on a failure, so daily.py can stop and alert.
@@ -792,7 +792,7 @@ def pre_nba_side(conn, season_id):
         report("SKIP", "fantasy_weeks (column guess?)", err)
     else:
         report("OK" if n == EXPECTED_WEEKS else "FAIL", "fantasy_weeks rows",
-               f"{n} (expected {EXPECTED_WEEKS}; regen schema/tables/fantasy_weeks.sql if wrong)")
+               f"{n} (expected {EXPECTED_WEEKS}; regen schema/fantasy_weeks.sql if wrong)")
 
 
 def probe(conn):
@@ -1157,7 +1157,7 @@ KIND = {"v": "view", "m": "matview", "r": "table", "p": "table"}
 
 def find_drops(only):
     hits = []
-    for base in ("models", "schema", "scripts"):
+    for base in ("schema", "scripts"):
         for path in sorted((ROOT / base).rglob("*.sql")):
             rel = str(path.relative_to(ROOT))
             if only and only not in rel:

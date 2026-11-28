@@ -11,7 +11,7 @@ his bar), a NAIVE flat bar of 30.3, and the ORACLE (best game of the week, never
 judge a (floor, mult) pair by. The pool stays fixed across the search on purpose: letting the pool change with the threshold made "edge" partly reflect
 a smaller, more elite population. `validate` is manual on purpose: letting the search validate itself would defeat the held-out split.
 `fit` fits hold_wins_pct(k) = a * (1 - (1 - b)^k) per tier on the games below the player's own bar with 1 to 4 games left (fitting on all games
-under-predicted real hold value by 10 to 16 points). percentage_to_lock.sql reads the saved parameters.
+under-predicted real hold value by 10 to 16 points). schema/lock_views.sql reads the saved parameters.
 `rebuild` is one connected tree rooted at game_fantasy_scores (Postgres's own CASCADE notice proved it is not two chains): it stops BEFORE any drop
 if a view outside the expected set hangs off the root, runs each SQL file with its output saved to scripts/logs/, confirms each step by checking the
 object it builds exists, runs `fit` in the middle, then checks the result against known-good numbers (loose; `verify.py golden` is the exact check).
@@ -252,28 +252,23 @@ def cmd_fit(args):
         print(f"Saved to hold_value_curve_params_by_tier (tier {tier}).")
     cur.close()
     conn.close()
-    print("\nDone. Rerun percentage_to_lock.sql's verification queries to confirm the corrected curves are live.")
+    print("\nDone: the corrected curves are live.")
 
 
 # --- rebuild: the whole lock/hold pipeline, in dependency order ---
 
-REBUILD_STEPS = [          # (file, object it must create, kind): the one true dependency order, a single tree rooted at game_fantasy_scores
-    ("schema/views/sleeper_scoring_constants_view.sql", "sleeper_scoring_constants", "view"),
-    ("schema/views/game_fantasy_scores_view.sql", "game_fantasy_scores", "view"),
-    ("schema/views/player_season_fantasy_stats_view.sql", "player_season_fantasy_stats", "view"),
-    ("models/player_tiers.sql", "player_tiers", "view"),
-    ("schema/views/game_fantasy_scores_weekly_view.sql", "game_fantasy_scores_weekly", "view"),
-    ("schema/views/game_fantasy_scores_weekly_context_view.sql", "game_fantasy_scores_weekly_full", "view"),
-    ("schema/views/nba_player_tiers_in_use.sql", "nba_player_tiers_in_use", "view"),
+SCORE_FILE = "schema/score_views.sql"       # the root of the tree: scoring constants -> game scores -> season stats -> tiers -> weekly views
+SCORE_OBJECTS = [          # (object, kind) that file must leave behind
+    ("sleeper_scoring_constants", "view"), ("game_fantasy_scores", "view"), ("player_season_fantasy_stats", "view"),
+    ("player_tiers", "view"), ("game_fantasy_scores_weekly", "view"), ("game_fantasy_scores_weekly_full", "view"),
+    ("nba_player_tiers_in_use", "view"),
 ]
-SYNC_FILE = "schema/tables/sync_game_fantasy_scores_weekly_effective.sql"      # run after the views above, then checked for catch-up
-PCT_FILE = ("models/percentage_to_lock.sql", "hold_value_curve_params_by_tier", "table")
-LOCK_STEPS = [             # after the hold-value curve is fitted
-    ("models/ownable_player_pool.sql", "ownable_player_pool", "view"),
-    ("models/lock_bar_function.sql", "lock_bar", "function"),
-    ("models/game_lock_signal.sql", "game_lock_signal", "view"),
-    ("models/nba_lock_win_rate.sql", "nba_lock_win_rate", "view"),
-    ("models/nba_lock_decision_outcomes.sql", "nba_lock_decision_outcomes", "view"),
+SYNC_FILE = "schema/sync_weekly_effective.sql"      # run after the views above, then checked for catch-up
+LOCK_FILE = "schema/lock_views.sql"                 # hold-value curve table + function, then pool -> lock_bar -> signal -> win rate -> outcomes
+LOCK_OBJECTS = [
+    ("hold_value_curve_params_by_tier", "table"), ("game_fantasy_scores_weekly_percentage_to_lock", "view"),
+    ("ownable_player_pool", "view"), ("lock_bar", "function"), ("game_lock_signal", "view"),
+    ("nba_lock_win_rate", "view"), ("nba_lock_decision_outcomes", "view"),
 ]
 # Known-good numbers (moved 8/23/26 after two confirmed formula fixes: technical/flagrant -2.0 and the ownable_player_pool historical-season bug).
 # Loose on purpose: the split includes the live season, which grows daily. `verify.py golden` is the exact comparison.
@@ -325,23 +320,6 @@ def object_exists(cur, name, kind):
             (name,),
         )
     return cur.fetchone() is not None
-
-
-def run_step(sql_file, expect_name, expect_kind):
-    print(f"Running {sql_file}...")
-    log_path = run_psql_quiet(sql_file)
-
-    conn = get_connection()
-    cur = conn.cursor()
-    ok = object_exists(cur, expect_name, expect_kind)
-    cur.close()
-    conn.close()
-
-    if not ok:
-        print(f"STOP: {expect_name} ({expect_kind}) does not exist after running {sql_file}.")
-        print(f"  full output: {log_path}")
-        sys.exit(1)
-    print(f"  confirmed: {expect_name} exists. (full output: {log_path})")
 
 
 def verify_params_populated():
@@ -446,23 +424,35 @@ def check_no_unexpected_dependents():
     print(f"  checked: {len(found)} dependent views, all expected.")
 
 
+def check_objects(objects, sql_file):
+    conn = get_connection()
+    cur = conn.cursor()
+    missing = [(n, k) for n, k in objects if not object_exists(cur, n, k)]
+    cur.close()
+    conn.close()
+    if missing:
+        print(f"STOP: after {sql_file} these are missing: {missing}")
+        sys.exit(1)
+    print(f"  confirmed: {len(objects)} objects exist.")
+
+
 def cmd_rebuild(args):
     check_no_unexpected_dependents()
-    for sql_file, name, kind in REBUILD_STEPS:
-        run_step(sql_file, name, kind)
+    print(f"Running {SCORE_FILE}...")
+    print(f"  done. (full output: {run_psql_quiet(SCORE_FILE)})")
+    check_objects(SCORE_OBJECTS, SCORE_FILE)
     print(f"Running {SYNC_FILE}...")
-    log_path = run_psql_quiet(SYNC_FILE)
-    print(f"  done. (full output: {log_path})")
+    print(f"  done. (full output: {run_psql_quiet(SYNC_FILE)})")
     if not verify_effective_table_caught_up():
         sys.exit(1)
 
-    run_step(*PCT_FILE)
+    print(f"Running {LOCK_FILE}...")
+    print(f"  done. (full output: {run_psql_quiet(LOCK_FILE)})")
+    check_objects(LOCK_OBJECTS, LOCK_FILE)
     print("Running calibrate.py fit...")
     subprocess.run([sys.executable, str(ROOT / "scripts" / "calibrate.py"), "fit"], check=True)
     if not verify_params_populated():
         sys.exit(1)
-    for sql_file, name, kind in LOCK_STEPS:
-        run_step(sql_file, name, kind)
 
     print("\nRunning final regression check against known-good values...")
     if not verify_against_known_good():

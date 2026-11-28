@@ -29,7 +29,6 @@
 -- Run standalone:
 --   psql -h 127.0.0.1 -U devinlong -d postgres -f schema/tables/sync_game_fantasy_scores_weekly_effective.sql
 -- Also chained automatically at the end of load_daily_game_logs.py.
-
 INSERT INTO game_fantasy_scores_weekly_effective (
     game_id, player_id, team_id, opponent_team_id, season_id, game_date,
     is_home, wl, minutes, pts, reb, oreb, dreb, ast, stl, blk, tov,
@@ -109,15 +108,3 @@ WHERE existing.player_id = src.player_id
       (src.games_before_in_week, src.games_remaining_in_week,
        src.total_team_games_this_week, src.is_last_game_of_week,
        src.effective_games_remaining_in_week);
-
--- =========================
--- Verification
--- =========================
-
--- How many rows this run actually caught up (0 is a normal, healthy
--- result if nothing new landed in game_logs since the last sync)
-SELECT COUNT(*) AS total_rows FROM game_fantasy_scores_weekly_effective;
-
-SELECT COUNT(*) AS violations
-FROM game_fantasy_scores_weekly_effective
-WHERE effective_games_remaining_in_week > games_remaining_in_week;

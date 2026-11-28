@@ -488,7 +488,7 @@ def cmd_infer(args):
     cur = conn.cursor()
     cur.execute("SELECT to_regclass('nba_lock_decisions')")
     if cur.fetchone()[0] is None:
-        raise SystemExit("Table nba_lock_decisions is missing: psql -d postgres -f schema/tables/nba_lock_decisions.sql")
+        raise SystemExit("Table nba_lock_decisions is missing: psql -d postgres -f schema/tables.sql")
     cur.execute("SELECT league_id FROM sleeper_current_league")
     league = cur.fetchone()[0]
     cur.execute("SELECT week_number, week_end_date FROM fantasy_weeks WHERE season_id = %s AND week_start_date <= %s ORDER BY week_number",
@@ -595,7 +595,7 @@ def cmd_record(args):
     cur = conn.cursor()
     cur.execute("SELECT to_regclass('nba_lock_decisions')")
     if cur.fetchone()[0] is None:
-        raise SystemExit("Table nba_lock_decisions is missing. Create it: psql -d postgres -f schema/tables/nba_lock_decisions.sql")
+        raise SystemExit("Table nba_lock_decisions is missing. Create it: psql -d postgres -f schema/tables.sql")
     cur.execute(LEAGUE_SQL)
     league = cur.fetchone()[0]
     day = args.date or (datetime.now(ZoneInfo("America/Chicago")).date() - timedelta(days=1)).isoformat()

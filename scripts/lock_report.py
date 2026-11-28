@@ -115,7 +115,7 @@ RATE_SQL = "SELECT tier, games_left, above_bar, n, lock_was_right FROM nba_lock_
 
 
 def gap_bucket(gap):
-    """Same cut points as the above_bar buckets in models/nba_lock_win_rate.sql."""
+    """Same cut points as the above_bar buckets in schema/lock_views.sql."""
     return "a 0-5" if gap < 5 else "b 5-10" if gap < 10 else "c 10-15" if gap < 15 else "d 15+"
 
 
@@ -402,7 +402,7 @@ def main():
           " HOLD/PASS rows = the fitted below-bar curve (tier and games left). The signal itself comes from Score vs Bar.")
     if not rate_ok:
         print("NOTE: view nba_lock_win_rate not found, so LOCK rows still show the old curve value (not meaningful for locks)."
-              " Create it: psql -d postgres -f models/nba_lock_win_rate.sql")
+              " Create it: psql -d postgres -f schema/lock_views.sql")
 
 
 if __name__ == "__main__":

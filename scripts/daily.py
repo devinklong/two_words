@@ -94,8 +94,10 @@ def build_steps(game_date, season_id, week, run_crosswalk, lookback=2):
         ("season schedule (full, incl. upcoming)", [PY, "scripts/ingest_nba.py", "season", "--write"], True),
         ("team schedule (played games)", [PY, "scripts/ingest_nba.py", "schedule", *window], True),
         ("schedule growth check (in log)", [PY, "scripts/verify.py", "schedule", "--season-id", sid], False),
+        ("tables (additive)", [*PSQL, "-f", "schema/tables.sql"], False),
+        ("league views (additive)", [*PSQL, "-f", "schema/league_views.sql"], False),
         ("refresh b2b flags", [*PSQL, "-c", "REFRESH MATERIALIZED VIEW team_schedule_b2b_flags"], False),
-        ("fantasy_weeks (additive)", [*PSQL, "-f", "schema/tables/fantasy_weeks.sql"], False),
+        ("fantasy_weeks (additive)", [*PSQL, "-f", "schema/fantasy_weeks.sql"], False),
         ("load players (static list)", [PY, "scripts/ingest_nba.py", "players"], False),
         ("game logs", [PY, "scripts/ingest_nba.py", "games", *window], True),
         ("technical/flagrant foul scan", [PY, "scripts/backfill_nba.py", "fouls", "--season-id", sid], True),
@@ -110,7 +112,6 @@ def build_steps(game_date, season_id, week, run_crosswalk, lookback=2):
         # --- Sleeper: rosters, matchups, locks
         *([("sleeper crosswalk", [PY, "scripts/ingest_sleeper.py", "crosswalk"], False)] if run_crosswalk else []),
         ("sleeper sync", [PY, "scripts/ingest_sleeper.py", "daily"], False),
-        ("table nba_lock_decisions (additive)", [*PSQL, "-f", "schema/tables/nba_lock_decisions.sql"], False),
         ("refresh scores saved in nba_lock_decisions", [*PSQL, "-c",
             "UPDATE nba_lock_decisions d SET fantasy_score = e.fantasy_score FROM game_fantasy_scores_weekly_effective e "
             "WHERE e.game_id = d.game_id AND e.player_id = d.nba_player_id AND d.fantasy_score IS DISTINCT FROM e.fantasy_score"], False),
@@ -118,10 +119,8 @@ def build_steps(game_date, season_id, week, run_crosswalk, lookback=2):
         ("sleeper lock flags", [PY, "scripts/ingest_sleeper.py", "flags", "--season-id", sid], False),
         ("infer locks from sleeper snapshots", [PY, "scripts/locks.py", "infer", "--season-id", sid], False),
         ("standings vs Sleeper", [PY, "scripts/league_reports.py", "standings", "--check"], False),
-        ("view nba_week_reconciliation (additive)", [*PSQL, "-f", "models/nba_week_reconciliation.sql"], False),
         ("independent verify", [PY, "scripts/verify.py", "live", *wk], False),
         # --- current teams, then the report smoke tests (output goes to the log)
-        ("current teams table", [*PSQL, "-f", "schema/tables/nba_player_current_team.sql"], False),
         ("current teams (nba_api snapshot)", [PY, "scripts/ingest_nba.py", "teams", "--write"], True),
         ("lock signal check (in log)", [*PSQL, "-c", "SELECT player_stats_source, lock_signal, COUNT(*) FROM game_lock_signal "
                                         f"WHERE season_id = '{sid}' GROUP BY 1,2 ORDER BY 1,2"], False),
