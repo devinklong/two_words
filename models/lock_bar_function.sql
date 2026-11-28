@@ -12,7 +12,7 @@
 -- search, see methodology_notes.md) call lock_bar(avg, stddev) with no
 -- extra args. Callers that are deliberately testing OTHER floor/mult
 -- values (grid_search_lock_decision.py, validate_lock_decision.py,
--- analyze_ceiling_penalty_by_tier.py) pass them explicitly. Same
+-- analysis.py ceiling-penalty) pass them explicitly. Same
 -- function, same formula shape, both use cases covered without
 -- duplicating the expression itself anywhere.
 --
