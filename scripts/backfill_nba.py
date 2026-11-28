@@ -207,7 +207,7 @@ def cmd_fouls(args):
                                technical_fouls = EXCLUDED.technical_fouls, flagrant_fouls = EXCLUDED.flagrant_fouls""",
                             (int(pid), gid, c["technical"], c["flagrant"]))
                 tech, flag = tech + c["technical"], flag + c["flagrant"]
-                if has_overrides:    # a rescan changes what the NBA says; the override must remember the new count or compare_fouls will judge by the old one
+                if has_overrides:    # a rescan changes what the NBA says; the override must remember the new count or verify.py fouls will judge by the old one
                     cur.execute("UPDATE sleeper_foul_overrides SET nba_technical = %s, nba_flagrant = %s WHERE player_id = %s AND game_id = %s",
                                 (c["technical"], c["flagrant"], int(pid), gid))
             cur.execute("INSERT INTO technical_flagrant_scan_log (game_id) VALUES (%s) ON CONFLICT (game_id) DO NOTHING", (gid,))

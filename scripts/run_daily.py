@@ -10,7 +10,7 @@ and the preflight so there is a single pass/fail summary.
 Steps, in order (the ORDER MATTERS -- see docs/daily_runbook.md):
   0. ingest_nba.py season --write          (full season incl. UPCOMING games; idempotent; must precede game logs)
   1. ingest_nba.py schedule                (played games with results; must precede game logs)
-  1b. check_schedule_growth.py             (log only: warns when the NBA schedule grew, e.g. Cup games -> December rebuild)
+  1b. verify.py schedule             (log only: warns when the NBA schedule grew, e.g. Cup games -> December rebuild)
   2. REFRESH team_schedule_b2b_flags       (matview; the weekly-effective sync reads it and never updates rows it already wrote)
   3. fantasy_weeks.sql                     (additive; no-op unless a season is missing)
   4. ingest_nba.py players                 (offline; game_logs.player_id has a FK to nba_players again, so unknown players must exist first)
@@ -19,10 +19,10 @@ Steps, in order (the ORDER MATTERS -- see docs/daily_runbook.md):
   6. ingest_nba.py players --missing       (no-op unless game_logs has unknown players)
   7. ingest_sleeper.py crosswalk         (only if rostered players still lack an nba_player_id)
   8. run_daily_sync.py                     (rosters, matchups, transactions, points snapshots)
-  9. verify_current_league_independently.py --week W
+  9. verify.py live --week W
  10. current-team snapshot (nba_api, feeds the schedule columns); then lock-signal check, FAAB balances, waiver_wire_finder, waiver_bid_advisor, lock_report and opponent_scout
      (roster MY_ROSTER_ID) smoke tests (output goes to the log)
- 11. season_opener_preflight.py --week W
+ 11. verify.py preflight --week W
 
 <date> defaults to YESTERDAY in America/Chicago: run this in the morning
 and it loads last night's games. W is the current fantasy week, looked up
@@ -94,7 +94,7 @@ def build_steps(game_date, season_id, week, run_crosswalk, lookback=2):
     return [
         ("season schedule (full, incl. upcoming)", [PY, "scripts/ingest_nba.py", "season", "--write"], True),
         ("team schedule (played games)", [PY, "scripts/ingest_nba.py", "schedule", *window], True),
-        ("schedule growth check (in log)", [PY, "scripts/check_schedule_growth.py", "--season-id", str(season_id)], False),
+        ("schedule growth check (in log)", [PY, "scripts/verify.py", "schedule", "--season-id", str(season_id)], False),
         ("refresh b2b flags", [*psql, "-c", "REFRESH MATERIALIZED VIEW team_schedule_b2b_flags"], False),
         ("fantasy_weeks (additive)", [*psql, "-f", "schema/tables/fantasy_weeks.sql"], False),
         ("load players (static list)", [PY, "scripts/ingest_nba.py", "players"], False),
@@ -102,13 +102,13 @@ def build_steps(game_date, season_id, week, run_crosswalk, lookback=2):
         ("backfill missing players", [PY, "scripts/ingest_nba.py", "players", "--missing"], True),
         ("technical/flagrant foul scan", [PY, "scripts/backfill_nba.py", "fouls", "--season-id", str(season_id)], True),
         # Sleeper scores from its own foul counts; where they differ from the NBA play-by-play, Sleeper's count is the one that scores
-        ("align foul counts with Sleeper", [PY, "scripts/sleeper/compare_fouls_with_sleeper.py", "--season-id", str(season_id), "--apply"], True),
+        ("align foul counts with Sleeper", [PY, "scripts/verify.py", "fouls", "--season-id", str(season_id), "--apply"], True),
         ("apply foul penalties to stored scores", [*psql, "-c",
             "UPDATE game_fantasy_scores_weekly_effective t SET fantasy_score = f.fantasy_score "
             "FROM game_fantasy_scores_weekly_full f WHERE t.game_id = f.game_id AND t.player_id = f.player_id "
             f"AND t.season_id = '{season_id}' AND t.fantasy_score IS DISTINCT FROM f.fantasy_score"], True),
         ("log score corrections", [PY, "scripts/log_score_corrections.py"], False),
-        ("audit game logs", [PY, "scripts/audit_game_logs.py", "--season-id", str(season_id)], False),
+        ("audit game logs", [PY, "scripts/verify.py", "audit", "--season-id", str(season_id)], False),
         *([("sleeper crosswalk", [PY, "scripts/ingest_sleeper.py", "crosswalk"], False)] if run_crosswalk else []),
         ("sleeper sync", [PY, "scripts/ingest_sleeper.py", "daily"], False),
         ("table nba_lock_decisions (additive)", [*psql, "-f", "schema/tables/nba_lock_decisions.sql"], False),
@@ -120,7 +120,7 @@ def build_steps(game_date, season_id, week, run_crosswalk, lookback=2):
         ("infer locks from sleeper snapshots", [PY, "scripts/locks.py", "infer", "--season-id", str(season_id)], False),
         ("standings vs Sleeper", [PY, "scripts/league_reports.py", "standings", "--check"], False),
         ("view nba_week_reconciliation (additive)", [*psql, "-f", "models/nba_week_reconciliation.sql"], False),
-        ("independent verify", [PY, "scripts/verify_current_league_independently.py", *wk], False),
+        ("independent verify", [PY, "scripts/verify.py", "live", *wk], False),
         ("current teams table", [*psql, "-f", "schema/tables/nba_player_current_team.sql"], False),
         ("current teams (nba_api snapshot)", [PY, "scripts/ingest_nba.py", "teams", "--write"], True),
         ("lock signal check (in log)", [*psql, "-c", "SELECT player_stats_source, lock_signal, COUNT(*) FROM game_lock_signal "
@@ -131,7 +131,7 @@ def build_steps(game_date, season_id, week, run_crosswalk, lookback=2):
         ("bid advisor smoke (in log)", [PY, "scripts/roster_tools.py", "bids", "--season-id", str(season_id), "--limit", "5"], False),
         ("my lock report smoke (in log)", [PY, "scripts/lock_report.py", "--roster-id", str(MY_ROSTER_ID), "--season-id", str(season_id)], False),
         ("opponent scout smoke (in log)", [PY, "scripts/league_reports.py", "scout", str(MY_ROSTER_ID), *wk, "--season-id", str(season_id)], False),
-        ("preflight", [PY, "scripts/season_opener_preflight.py", *wk], False),
+        ("preflight", [PY, "scripts/verify.py", "preflight", *wk], False),
         ("health summary", [PY, "scripts/health_summary.py", "--season-id", str(season_id), "--notify"], False),
     ]
 

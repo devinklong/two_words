@@ -92,7 +92,7 @@ If a step times out or the terminal hangs, set a query limit first:
    1630314, only matters if rostered.
 
 9. Independent verification
-   `python scripts/verify_current_league_independently.py --week 1`
+   `python scripts/verify.py live --week 1`
 
 10. Decision tools (each should run and show sensible output)
    a. Lock signal on 2026 games and which baseline it used:
@@ -143,7 +143,7 @@ If a step times out or the terminal hangs, set a query limit first:
       Unmatched rookies show "no crosswalk match" until step 8 resolves them.
 
 11. Preflight, then commit
-   `python scripts/season_opener_preflight.py --week 1`
+   `python scripts/verify.py preflight --week 1`
    Expected now: game_logs/weekly-effective rows > 0, fantasy_weeks = 24.
    Still-expected WARN: rostered rookies without an nba_player_id.
 
@@ -211,10 +211,9 @@ until one is rostered; week 1 totals for rosters 5 and 7 differ from Sleeper's b
 - **Preseason rows:** never use a `--lookback` that reaches before the season opener. The loader does not filter preseason ids (`0012...`), and 747 preseason box scores
   once landed in `game_logs` as season 22026 (no fantasy scores, 26 games). They were deleted with `DELETE FROM game_logs WHERE game_id LIKE '001%'` and the absence
   history rebuilt. The normal 2-day (10 on Monday) lookback never reaches preseason.
-- **Season-to-date check:** `python scripts/verify_season_to_date.py` (read-only, exit 1 on a FAIL) prints one line per layer: audit, games loaded, fantasy scores,
+- **Season-to-date check:** `python scripts/verify.py season` (read-only, exit 1 on a FAIL) prints one line per layer: audit, games loaded, fantasy scores,
   lock scores, lock flags vs stored locks, each closed week's reconciliation, 9 lock rows per team-week, and the current week so far. Run it after
-  `python scripts/run_daily.py` whenever the data was touched by hand. `python scripts/verify_app_screenshots.py --week N` compares a transcribed Sleeper app screen
-  (`data/app_screenshots/weekN_slots.csv`) with the stored locks, slot by slot.
+  `python scripts/run_daily.py` whenever the data was touched by hand.
 - **Trade tools:** `scripts/roster_tools.py trade --block "<player>"` ranks every team by how much its best lineup gains from the player and lists the best one-for-one return;
   `--get "A,B" --give "C"` prices one trade and finds the owner by name. Value is spike level (average plus 1.25 sd). Picks and FAAB are not modeled.
 - **League rules (Sleeper settings):** 1 keeper, 3 taxi slots for 2 years (vets allowed, deadline week 4), 3 draft rounds, pick trading on, 2 IR slots (Out and
@@ -295,7 +294,7 @@ Check speed after a rebuild: `\timing` then `SELECT COUNT(*) FROM game_lock_sign
 
 ## Schedule growth check (added 10/22/26)
 The NBA has published 80 of 82 games per team; the NBA Cup knockout games (24) appear later (likely
-late Nov / early Dec). `scripts/check_schedule_growth.py` runs in the daily run (log only), records the
+late Nov / early Dec). `scripts/verify.py schedule` runs in the daily run (log only), records the
 schedule size in `nba_schedule_count_log` when it changes, and prints a WARN when it GROWS. Since the weekly-effective
 sync now self-corrects the last 21 days, the WARN is mainly a heads-up that the next daily run will repair rows
 (look for "Corrected N ..." in the log); it only requires the manual DELETE + resync if a week older than 3 weeks changed.

@@ -1,6 +1,6 @@
 """Unit tests for scripts/lineup.py with answers worked out by hand. No database needed.
 
-Run:  python tests/test_lineup_fit.py        (exit 0 = all pass; golden_check.py runs it too)
+Run:  python tests/test_lineup_fit.py        (exit 0 = all pass; verify.py golden runs it too)
 """
 import sys
 from pathlib import Path

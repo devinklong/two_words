@@ -219,7 +219,7 @@ def verify_against_known_good():
     print(f"\nLOCK/HOLD/PASS split -- expected {EXPECTED_SPLIT}, got {actual_split}")
     print(f"Jokić lock_bar -- expected {EXPECTED_JOKIC_LOCK_BAR}, got {actual_jokic_lock_bar}")
 
-    # Loose on purpose: the split includes the live season, which grows every day. scripts/golden_check.py is the exact comparison.
+    # Loose on purpose: the split includes the live season, which grows every day. scripts/verify.py golden is the exact comparison.
     split_ok = all(
         key in actual_split and abs(actual_split[key] - expected) < 0.5
         for key, expected in EXPECTED_SPLIT.items()

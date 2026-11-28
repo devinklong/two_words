@@ -1,6 +1,6 @@
 """One-glance health of the pipeline. Prints GREEN / YELLOW / RED per area and overall; exit code 1 only on RED.
 
-  game logs   the last audit_game_logs.py run (nba_game_log_audit): any check with issues is RED
+  game logs   the last verify.py audit run (nba_game_log_audit): any check with issues is RED
   foul scan   played games not yet scanned for technical/flagrant fouls: RED if any (excluding today's)
   sleeper     age of the newest matchup snapshot: YELLOW over 6 hours, RED over 24
   lock flags  Sleeper's own lock flags for the current week: YELLOW if not refreshed for 6 hours (RED 24), or if a flagged game
@@ -36,7 +36,7 @@ def gather(cur, season_id, today, now):
     if not audit:
         out.append(("game logs", "RED", "audit has never run"))
     else:
-        soft = ("minutes", "roster size")   # same list as SOFT_CHECKS in audit_game_logs.py
+        soft = ("minutes", "roster size")   # same list as SOFT_CHECKS in verify.py audit
         bad = [f"{n} ({i})" for n, i, _ in audit if i and n not in soft]
         notes = [f"{n} ({i})" for n, i, _ in audit if i and n in soft]
         pend = sum(p for _, _, p in audit)

@@ -98,7 +98,7 @@ Tests
 - **Week 1 against the app (16 screenshots):** 87 of 90 slot scores exact; the other 3 explained by NBA corrections (Daniels -2.00, Clingan -2.00, Reed +3.00). 10 of 10 teams add up.
 - **Week 2 against the app (11/2, 89 filled slots):** 89 of 89 match on player and score; nine teams' slots add to the league total; roster 2 slots add to 348.65 against a
   league total of 375.75. 66 locks came from Sleeper flags, 21 from checksum, 3 unverified (roster 2).
-- **Season to date (11/4, `verify_season_to_date.py`):** audit clean, 107 played games all loaded and scored, 199 of 199 lock scores equal the official score, 149 of 149 Sleeper
+- **Season to date (11/4, `verify.py season`):** audit clean, 107 played games all loaded and scored, 199 of 199 lock scores equal the official score, 149 of 149 Sleeper
   flags match the stored locks, weeks 1 and 2 reconcile 10 of 10.
 - **Normal-scores assumption (11/7, `test_score_distribution.py`, 49,913 pool player-games over five seasons, in sample):** shape is close to normal (skew 0.31, excess
   kurtosis 0.10; 2.9% of games above +2 sd against 2.3% for a normal curve; lower tier skew 0.41, 3.2%). At or above the bar, the share of locks beaten by a later game that
