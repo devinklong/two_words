@@ -63,7 +63,7 @@ When the league changes a total by hand (commissioner ruling): `python scripts/l
 
 ## Rebuilding the lock tree
 
-`DB_NAME=two_words_dev python scripts/calibrate.py rebuild` (sandbox first). It runs `schema/score_views.sql`, the weekly-effective sync (and checks it caught up), `schema/lock_views.sql`, the hold-curve fit, then the regression check. Do not run `score_views.sql` or `lock_views.sql` by hand: they refuse without the guard. Do not run any `.sql` that starts with `DROP ... CASCADE` casually. After new data the regression split drifts a little: re-baseline, not a bug. Run `verify.py golden` after a rebuild. Refit hold curves (`calibrate.py fit`) only deliberately. After editing any `.sql`: `verify.py cascade`.
+`DB_NAME=two_words_dev python scripts/calibrate.py rebuild` (sandbox first). It runs `schema/score_views.sql`, the weekly-effective sync (and checks it caught up), `schema/lock_views.sql`, the hold-curve fit, then the regression check. Do not run `score_views.sql` or `lock_views.sql` by hand: they refuse without the guard. Do not run any `.sql` that starts with `DROP ... CASCADE` casually. After new data the regression split drifts a little: re-baseline, not a bug. Run `verify.py golden` after a rebuild. The rebuild refits the hold curve on all data, so `percentage_to_lock` drifts a little as games are added (11/28/26: elite a 0.8806 -> 0.8836); golden therefore freezes only what finished seasons fix (scores, locks, lock bars), not anything that depends on the fit. Refit hold curves (`calibrate.py fit`) only deliberately. After editing any `.sql`: `verify.py cascade`.
 
 ## Known behaviors
 
