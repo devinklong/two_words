@@ -105,11 +105,11 @@ If a step times out or the terminal hangs, set a query limit first:
    b. Lock calculator on a real 10/20 game (pick a player/game_id from game_logs):
       `python scripts/lock_decision_input.py PLAYER_ID --game-id GAME_ID --season-id 22026 --game-date 2026-10-20`
    c. Waiver wire:
-      `python scripts/waiver_wire_finder.py --season-id 22026 --limit 10`
+      `python scripts/roster_tools.py free-agents --season-id 22026 --limit 10`
       Rookies won't appear: player_tiers needs 20 games, and the one-year
       fallback has no history for them. That is expected.
    c2. Bid advisor (FAAB price and competition read on the waiver finder's targets):
-      `python scripts/waiver_bid_advisor.py --season-id 22026 --limit 10`
+      `python scripts/roster_tools.py bids --season-id 22026 --limit 10`
       Shows, per free agent, what that tier has cost historically, which
       rivals are "big bidders" (>= 20% of their wins at $10+, at least 3
       such wins) and still have $10+ left, and a suggested bid range. The
@@ -215,7 +215,7 @@ until one is rostered; week 1 totals for rosters 5 and 7 differ from Sleeper's b
   lock scores, lock flags vs stored locks, each closed week's reconciliation, 9 lock rows per team-week, and the current week so far. Run it after
   `python scripts/run_daily.py` whenever the data was touched by hand. `python scripts/verify_app_screenshots.py --week N` compares a transcribed Sleeper app screen
   (`data/app_screenshots/weekN_slots.csv`) with the stored locks, slot by slot.
-- **Trade tools:** `scripts/trade_check.py --block "<player>"` ranks every team by how much its best lineup gains from the player and lists the best one-for-one return;
+- **Trade tools:** `scripts/roster_tools.py trade --block "<player>"` ranks every team by how much its best lineup gains from the player and lists the best one-for-one return;
   `--get "A,B" --give "C"` prices one trade and finds the owner by name. Value is spike level (average plus 1.25 sd). Picks and FAAB are not modeled.
 - **League rules (Sleeper settings):** 1 keeper, 3 taxi slots for 2 years (vets allowed, deadline week 4), 3 draft rounds, pick trading on, 2 IR slots (Out and
   not-DTD), FAAB budget 100, trade deadline week 20, no trade review.

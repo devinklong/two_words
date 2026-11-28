@@ -127,8 +127,8 @@ def build_steps(game_date, season_id, week, run_crosswalk, lookback=2):
                                         f"WHERE season_id = '{season_id}' GROUP BY 1,2 ORDER BY 1,2"], False),
         ("faab balances (in log)", [*psql, "-c", "SELECT roster_id, owner_name, budget, budget_used, remaining, other_budget_movement "
                                     f"FROM sleeper_faab_balance WHERE season = '{str(season_id)[1:]}' ORDER BY roster_id"], False),
-        ("waiver finder smoke (in log)", [PY, "scripts/waiver_wire_finder.py", "--season-id", str(season_id), "--limit", "5"], False),
-        ("bid advisor smoke (in log)", [PY, "scripts/waiver_bid_advisor.py", "--season-id", str(season_id), "--limit", "5"], False),
+        ("waiver finder smoke (in log)", [PY, "scripts/roster_tools.py", "free-agents", "--season-id", str(season_id), "--limit", "5"], False),
+        ("bid advisor smoke (in log)", [PY, "scripts/roster_tools.py", "bids", "--season-id", str(season_id), "--limit", "5"], False),
         ("my lock report smoke (in log)", [PY, "scripts/lock_report.py", "--roster-id", str(MY_ROSTER_ID), "--season-id", str(season_id)], False),
         ("opponent scout smoke (in log)", [PY, "scripts/opponent_scout.py", str(MY_ROSTER_ID), *wk, "--season-id", str(season_id)], False),
         ("preflight", [PY, "scripts/season_opener_preflight.py", *wk], False),

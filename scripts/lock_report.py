@@ -202,7 +202,7 @@ def fetch_out(conn):
 
 def recommend_slots(conn, rows, args, day):
     """Fills r['slot'] for LOCK rows; returns (ctx_ok, notes, supply)."""
-    from waiver_bid_advisor import fetch_schedule_context, fetch_player_teams, fetch_taxi, POSITIONS_SQL
+    from roster_tools import fetch_schedule_context, fetch_player_teams, fetch_taxi, POSITIONS_SQL
     from lineup import slot_supply, recommend_lock_slots, SLOTS
 
     cur0 = conn.cursor()
@@ -300,7 +300,7 @@ def recommend_slots(conn, rows, args, day):
 def apply_roster_lens(conn, rows, args, day):
     """Adds the roster call to each row (see scripts/lineup.py): is this score worth locking given what your OTHER unlocked
     players can still do in the open slots? Returns a note for the report."""
-    from waiver_bid_advisor import fetch_schedule_context, fetch_player_teams, POSITIONS_SQL, VALUES_SQL
+    from roster_tools import fetch_schedule_context, fetch_player_teams, POSITIONS_SQL, VALUES_SQL
     from lineup import SLOTS
     from lineup import apply_lens, open_slot_list
     st = getattr(args, "lens_state", None)
