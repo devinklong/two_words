@@ -139,7 +139,7 @@ If a step times out or the terminal hangs, set a query limit first:
       Caveats: the DB has no record of which slots you already locked (hence --filled), and games left
       ignore injuries/rest. Also runs as a log-only smoke step in run_daily.py.
    d. Matchup analysis (your roster_id is 8):
-      `python scripts/opponent_scout.py 8 --week 1 --season-id 22026`  (8 = sweetdiddlydee; also set as MY_ROSTER_ID in scripts/run_daily.py)
+      `python scripts/league_reports.py scout 8 --week 1 --season-id 22026`  (8 = sweetdiddlydee; also set as MY_ROSTER_ID in scripts/run_daily.py)
       Unmatched rookies show "no crosswalk match" until step 8 resolves them.
 
 11. Preflight, then commit

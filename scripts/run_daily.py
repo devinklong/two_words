@@ -118,7 +118,7 @@ def build_steps(game_date, season_id, week, run_crosswalk, lookback=2):
         ("sleeper injury status", [PY, "scripts/ingest_sleeper.py", "status"], False),
         ("sleeper lock flags", [PY, "scripts/ingest_sleeper.py", "flags", "--season-id", str(season_id)], False),
         ("infer locks from sleeper snapshots", [PY, "scripts/locks.py", "infer", "--season-id", str(season_id)], False),
-        ("standings vs Sleeper", [PY, "scripts/standings.py", "--check"], False),
+        ("standings vs Sleeper", [PY, "scripts/league_reports.py", "standings", "--check"], False),
         ("view nba_week_reconciliation (additive)", [*psql, "-f", "models/nba_week_reconciliation.sql"], False),
         ("independent verify", [PY, "scripts/verify_current_league_independently.py", *wk], False),
         ("current teams table", [*psql, "-f", "schema/tables/nba_player_current_team.sql"], False),
@@ -130,7 +130,7 @@ def build_steps(game_date, season_id, week, run_crosswalk, lookback=2):
         ("waiver finder smoke (in log)", [PY, "scripts/roster_tools.py", "free-agents", "--season-id", str(season_id), "--limit", "5"], False),
         ("bid advisor smoke (in log)", [PY, "scripts/roster_tools.py", "bids", "--season-id", str(season_id), "--limit", "5"], False),
         ("my lock report smoke (in log)", [PY, "scripts/lock_report.py", "--roster-id", str(MY_ROSTER_ID), "--season-id", str(season_id)], False),
-        ("opponent scout smoke (in log)", [PY, "scripts/opponent_scout.py", str(MY_ROSTER_ID), *wk, "--season-id", str(season_id)], False),
+        ("opponent scout smoke (in log)", [PY, "scripts/league_reports.py", "scout", str(MY_ROSTER_ID), *wk, "--season-id", str(season_id)], False),
         ("preflight", [PY, "scripts/season_opener_preflight.py", *wk], False),
         ("health summary", [PY, "scripts/health_summary.py", "--season-id", str(season_id), "--notify"], False),
     ]

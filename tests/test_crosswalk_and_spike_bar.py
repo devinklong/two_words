@@ -37,7 +37,7 @@ sys.path.insert(0, os.path.join(_PROJECT_ROOT, "scripts"))
 sys.path.insert(0, os.path.join(_PROJECT_ROOT, "scripts", "sleeper"))
 
 from build_sleeper_player_crosswalk import strip_accents, normalize_name, is_duplicate_placeholder
-from opponent_scout import get_spike_profile
+from roster_tools import get_spike_profile
 from db_connection import get_connection
 
 # Reused from nba_api_flow_control_testing.py -- already confirmed real

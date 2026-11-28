@@ -48,7 +48,7 @@ LEFT JOIN sleeper_users su ON su.league_id = sr.league_id AND su.user_id = sr.ow
 -- locked games, solved against Sleeper's season total, which does not drift) whenever a verified total exists, and from Sleeper's
 -- matchup points only where none does (a week still in progress, or a past season with no stored totals). Sleeper's matchup points for
 -- a finished week drift (a slot can flicker to 0, a closed week has been seen changing days later), so records built on one read of
--- them were wrong for 2026-27: scripts/standings.py showed the verified totals reproduce Sleeper's official standings to the cent.
+-- them were wrong for 2026-27: scripts/league_reports.py standings showed the verified totals reproduce Sleeper's official standings to the cent.
 -- Same table definition as infer_lock_decisions.py, so this file works on a fresh database too.
 CREATE TABLE IF NOT EXISTS sleeper_roster_week_totals (
     league_id text NOT NULL, season_id text NOT NULL, week_number integer NOT NULL, roster_id integer NOT NULL,
