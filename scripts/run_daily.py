@@ -117,7 +117,7 @@ def build_steps(game_date, season_id, week, run_crosswalk, lookback=2):
             "WHERE e.game_id = d.game_id AND e.player_id = d.nba_player_id AND d.fantasy_score IS DISTINCT FROM e.fantasy_score"], False),
         ("sleeper injury status", [PY, "scripts/ingest_sleeper.py", "status"], False),
         ("sleeper lock flags", [PY, "scripts/ingest_sleeper.py", "flags", "--season-id", str(season_id)], False),
-        ("infer locks from sleeper snapshots", [PY, "scripts/infer_lock_decisions.py", "--season-id", str(season_id)], False),
+        ("infer locks from sleeper snapshots", [PY, "scripts/locks.py", "infer", "--season-id", str(season_id)], False),
         ("standings vs Sleeper", [PY, "scripts/standings.py", "--check"], False),
         ("view nba_week_reconciliation (additive)", [*psql, "-f", "models/nba_week_reconciliation.sql"], False),
         ("independent verify", [PY, "scripts/verify_current_league_independently.py", *wk], False),

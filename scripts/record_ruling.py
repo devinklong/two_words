@@ -34,7 +34,7 @@ def main():
                 (league, args.season_id, args.week, args.roster))
     locks, n = cur.fetchone()
     if n == 0:
-        raise SystemExit("no lock rows for that team and week; run infer_lock_decisions.py first")
+        raise SystemExit("no lock rows for that team and week; run scripts/locks.py infer first")
     gap = round(args.total - float(locks), 2)
     print(f"week {args.week} roster {args.roster}: {n} locks add to {float(locks):.2f}; Sleeper shows {args.total:.2f}; ruling gap {gap:+.2f}")
     if args.dry_run:

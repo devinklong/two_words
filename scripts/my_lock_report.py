@@ -29,7 +29,7 @@ Columns:
           have more games coming than SG-eligible ones -> SG). Games left count every other
           player on your roster except taxi and anyone Sleeper lists as Out (no other injury knowledge) from the day after the report date
           through the end of the fantasy week. Slots you already locked are read from
-          nba_lock_decisions (record them with scripts/record_lock.py); --filled / --locked still work as overrides.
+          nba_lock_decisions (record them with scripts/locks.py record); --filled / --locked still work as overrides.
 Starters ('S') are the players in your lineup now.
 
 Run (from project root):
@@ -212,7 +212,7 @@ def recommend_slots(conn, rows, args, day):
     # --locked "Mitchell=PG,Zubac=C": players you already locked into a slot. Their slot is used up and their
     # remaining games no longer matter, so they are left out of the advice and out of the games-left counts.
     notes, locked_by_sid, locked_info = [], {}, {}
-    # Locks recorded with scripts/record_lock.py (table nba_lock_decisions) for this fantasy week count automatically.
+    # Locks recorded with scripts/locks.py record (table nba_lock_decisions) for this fantasy week count automatically.
     try:
         cur0 = conn.cursor()
         cur0.execute("""SELECT d.sleeper_player_id, d.player_name, d.slot, d.game_id, d.fantasy_score, d.game_date FROM nba_lock_decisions d

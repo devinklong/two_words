@@ -1,23 +1,34 @@
-"""Infer which player every team locked into which slot each week and store it in nba_lock_decisions.
+"""Lock decisions: which player each team locked into which slot each week, stored in nba_lock_decisions. Run from the project root:
 
-Sleeper does not flag a lock, and its matchup points DRIFT (an unlocked slot follows the player's latest game, can lag,
-and even a finished week was seen changing). Two steps, both automatic:
-  1. sleeper_frozen (any day of the week): the slot's points equal exactly one game of the slot's player, held 2+ days AFTER
-     a later game, are his best game so far, and he never leaves the slot (locks are permanent). Recorded once, then skipped.
-  2. checksum (once the week is over): Sleeper's season total (fpts) is final and does not drift. A team's week total is
-     the sum of its nine locked games, so the combination of each slot's games that adds up to the cent is the real one.
-     Written over step 1 / any guess (never over a row you entered by hand); the match is stored in
-     sleeper_roster_week_totals (status unique / multi / ambiguous / offset / no_match). If no combination matches, the
-     rows are written as 'unverified' and printed loudly, never silently.
-Hand-entered rows (record_lock.py) are fixed constraints. The fpts total is read after the week closes; if Sleeper has not
-posted it yet the week simply waits for the next daily run.
+    python scripts/locks.py infer [--season-id 22026] [--week N] [--dry-run] [--recheck] [--refinalize]
+    python scripts/locks.py record Mitchell=PG [Zubac=C ...] [--date YYYY-MM-DD] [--replace] [--force]
+    python scripts/locks.py record --from-sleeper Castle,Mitchell,Giannis [--week N]
+    python scripts/locks.py record --list [--week N]          what is recorded for the week
+    python scripts/locks.py record --remove PG [--week N]     undo a mistaken record
 
-Usage (from ~/projects/two_words):  python scripts/infer_lock_decisions.py [--season-id 22026] [--week N] [--dry-run] [--recheck] [--refinalize]
+A lock is one player's score from one game, frozen into one lineup slot for the fantasy week. Sleeper's matchup points DRIFT (an
+unlocked slot follows the player's latest game, can lag, and even a finished week was seen changing), so `infer` works the locks out
+in layers, strongest last:
+  1. sleeper_flag (any day): Sleeper's own lock flags (sleeper_lock_flags, read by ingest_sleeper.py flags). Fixed; no guess overrides it.
+  2. sleeper_frozen (only where the flag tables do not exist): the slot's points equal exactly one game of the slot's player, held 2+ days
+     after a later game, his best game so far, and he never leaves the slot (locks are permanent).
+  3. checksum (once the week is over): Sleeper's season total does not drift and a team's week is the sum of its nine locked games, so
+     the combination of each slot's games that adds up to the cent is the real one. The match goes in sleeper_roster_week_totals
+     (status unique / multi / ambiguous / offset / no_match). No match: rows are written 'unverified' and printed loudly, never silently.
+Hand-entered rows (`record`) are fixed constraints. The season total is read after the week closes; if Sleeper has not posted it yet
+the week waits for the next daily run.
 """
 import argparse
 import itertools
+import json
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
+from urllib.request import urlopen
+from zoneinfo import ZoneInfo
+
+from common import get_connection
+
+MY_ROSTER_ID = 8     # sweetdiddlydee
 
 SLOT_ORDER = ["PG", "SG", "G", "SF", "PF", "F", "C", "UTIL1", "UTIL2"]
 TOL = 0.01
@@ -110,8 +121,6 @@ def choose_solution(cands, target, priors, offsets=OFFSETS):
 
 
 def fetch_fpts(league):
-    import json
-    from urllib.request import urlopen
     with urlopen(f"https://api.sleeper.app/v1/league/{league}/rosters", timeout=30) as resp:
         data = json.load(resp)
     return {r["roster_id"]: float(r["settings"].get("fpts") or 0) + float(r["settings"].get("fpts_decimal") or 0) / 100
@@ -218,7 +227,7 @@ FIXED_SOURCES = ("manual", "sleeper_flag")   # rows no inference may change
 
 
 def flag_locks(cur, args, league, week, games, xw):
-    """Locks Sleeper itself reports (sleeper_lock_flags, read by sleeper/ingest_lock_flags.py) -> nba_lock_decisions, source
+    """Locks Sleeper itself reports (sleeper_lock_flags, read by ingest_sleeper.py flags) -> nba_lock_decisions, source
     sleeper_flag. Returns the (roster, slot) pairs covered. A flag whose game has no score row yet waits for the next run."""
     cur.execute("SELECT to_regclass('sleeper_lock_flags'), to_regclass('sleeper_game_map')")
     if not all(cur.fetchone()):
@@ -471,17 +480,8 @@ def finalize_week(cur, args, league, week, games, last_starters, xw, closed_week
     return written
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--season-id", default="22026")
-    ap.add_argument("--week", type=int)
-    ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--recheck", action="store_true", help="dry-run only: ignore rows already recorded, to test the inference against known locks")
-    ap.add_argument("--refinalize", action="store_true", help="re-derive closed weeks even if settled (automatic for weeks that ended within the last 7 days)")
-    args = ap.parse_args()
+def cmd_infer(args):
     force_refinalize = args.refinalize
-
-    from db_connection import get_connection
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("SELECT to_regclass('nba_lock_decisions')")
@@ -559,6 +559,191 @@ def main():
         conn.commit()
     print(f"{total} lock(s) recorded" + (" (dry run, nothing written)" if args.dry_run else ""))
     cur.close(); conn.close()
+
+
+# --- record: enter, list or remove locks by hand ---
+LEAGUE_SQL = "SELECT league_id FROM sleeper_current_league"
+ROSTER_SQL = """SELECT sleeper_player_id, nba_player_id, player_name FROM roster_ownership WHERE roster_id = %(roster)s AND league_id = %(league)s"""
+POSITIONS_SQL = "SELECT array_agg(position) FROM sleeper_player_fantasy_positions WHERE sleeper_player_id = %s"
+GAME_SQL = """
+SELECT e.game_id, e.fantasy_score, e.effective_games_remaining_in_week, e.week_number, e.season_id,
+       s.lock_bar, s.lock_signal
+FROM game_fantasy_scores_weekly_effective e
+LEFT JOIN game_lock_signal s ON s.game_id = e.game_id AND s.player_id = e.player_id
+WHERE e.player_id = %(nba)s AND e.game_date = %(day)s AND e.season_id = %(season)s
+"""
+USED_SQL = """SELECT slot, player_name, game_date FROM nba_lock_decisions
+WHERE league_id = %(league)s AND roster_id = %(roster)s AND week_number = %(week)s ORDER BY slot"""
+
+
+def current_week(cur, season_id, week):
+    """The week asked for, or the one containing today."""
+    if week is not None:
+        return week
+    cur.execute("SELECT week_number FROM fantasy_weeks WHERE season_id = %s AND %s BETWEEN week_start_date AND week_end_date", (season_id, date.today()))
+    row = cur.fetchone()
+    if row is None:
+        raise SystemExit("Could not work out the week; pass --week N.")
+    return row[0]
+
+
+def cmd_record(args):
+    from lineup_fit import eligible
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT to_regclass('nba_lock_decisions')")
+    if cur.fetchone()[0] is None:
+        raise SystemExit("Table nba_lock_decisions is missing. Create it: psql -d postgres -f schema/tables/nba_lock_decisions.sql")
+    cur.execute(LEAGUE_SQL)
+    league = cur.fetchone()[0]
+    day = args.date or (datetime.now(ZoneInfo("America/Chicago")).date() - timedelta(days=1)).isoformat()
+
+    # --- list or remove ---
+    if args.list or args.remove:
+        week = current_week(cur, args.season_id, args.week)
+        if args.remove:
+            slot = args.remove.upper()
+            cur.execute("DELETE FROM nba_lock_decisions WHERE league_id=%s AND roster_id=%s AND week_number=%s AND slot=%s", (league, args.roster_id, week, slot))
+            print(f"Removed {cur.rowcount} record(s) for {slot}, week {week}.")
+            conn.commit()
+        cur.execute(USED_SQL, {"league": league, "roster": args.roster_id, "week": week})
+        rows = cur.fetchall()
+        print(f"Locks recorded for roster {args.roster_id}, week {week}: {len(rows)} of {len(SLOT_ORDER)} slots")
+        for slot, name, gd in rows:
+            print(f"  {slot:<6} {name}  (game {gd})")
+        print("  still open: " + (", ".join(s for s in SLOT_ORDER if s not in {r[0] for r in rows}) or "none"))
+        return
+
+    if not args.locks and not args.from_sleeper:
+        raise SystemExit("Nothing to record. Example: python scripts/locks.py record Mitchell=PG --date 2026-10-22\n"
+                         "or:  python scripts/locks.py record --from-sleeper Castle,Mitchell,Giannis")
+    cur.execute(ROSTER_SQL, {"roster": args.roster_id, "league": league})
+    roster = cur.fetchall()
+    problems = 0
+    plan = [(item, day) for item in args.locks]          # (NAME=SLOT, date of the game)
+
+    # --- --from-sleeper: read each name's slot and score from the Sleeper lineup, then find the game by its score ---
+    if args.from_sleeper:
+        week_n = current_week(cur, args.season_id, args.week)
+        with urlopen(f"https://api.sleeper.app/v1/league/{league}/matchups/{week_n}") as resp:
+            data = json.load(resp)
+        mine = [m for m in data if m.get("roster_id") == args.roster_id]
+        if not mine or not mine[0].get("starters"):
+            raise SystemExit(f"No lineup found for roster {args.roster_id}, week {week_n}.")
+        starters, spts = mine[0]["starters"], mine[0]["starters_points"]
+        if len(starters) != len(SLOT_ORDER):
+            raise SystemExit(f"Expected {len(SLOT_ORDER)} starters, found {len(starters)}.")
+        for frag in [f.strip() for f in args.from_sleeper.split(",") if f.strip()]:
+            hits = [r for r in roster if frag.lower() in (r[2] or "").lower()]
+            if len(hits) != 1:
+                print(f"SKIPPED '{frag}': matched {len(hits)} players on roster {args.roster_id}")
+                problems += 1
+                continue
+            sid, nba, name = hits[0]
+            if sid not in starters:
+                print(f"SKIPPED '{frag}': {name} is not in a starting slot in week {week_n}")
+                problems += 1
+                continue
+            idx = starters.index(sid)
+            pts = spts[idx]
+            cur.execute("SELECT game_date FROM game_fantasy_scores_weekly_effective WHERE player_id = %s AND season_id = %s "
+                        "AND week_number = %s AND ABS(fantasy_score - %s) <= 0.011 ORDER BY game_date", (nba, args.season_id, week_n, pts))
+            dates = [r[0] for r in cur.fetchall()]
+            if len(dates) != 1:
+                print(f"SKIPPED '{frag}': {name}'s slot shows {pts}, which matches {len(dates)} of his games this week (use NAME=SLOT --date instead)")
+                problems += 1
+                continue
+            plan.append((f"{frag}={SLOT_ORDER[idx]}", dates[0].isoformat()))
+            print(f"  {name}: slot {SLOT_ORDER[idx]}, {pts} -> game {dates[0]}")
+
+    # --- record each lock ---
+    for item, day in plan:
+        if "=" not in item:
+            print(f"SKIPPED '{item}': use NAME=SLOT, e.g. Mitchell=PG")
+            problems += 1
+            continue
+        frag, slot = (x.strip() for x in item.split("=", 1))
+        slot = slot.upper()
+        hits = [r for r in roster if frag.lower() in (r[2] or "").lower()]
+        if len(hits) != 1:
+            print(f"SKIPPED '{item}': '{frag}' matched {len(hits)} players on roster {args.roster_id}")
+            problems += 1
+            continue
+        sid, nba, name = hits[0]
+        if nba is None:
+            print(f"SKIPPED '{item}': {name} has no nba_player_id yet, so his game score cannot be looked up")
+            problems += 1
+            continue
+        base = slot.rstrip("12") if slot.startswith("UTIL") else slot
+        if base not in {s.rstrip("12") if s.startswith("UTIL") else s for s in SLOT_ORDER}:
+            print(f"SKIPPED '{item}': '{slot}' is not a slot ({', '.join(SLOT_ORDER)})")
+            problems += 1
+            continue
+        cur.execute(GAME_SQL, {"nba": nba, "day": day, "season": args.season_id})
+        g = cur.fetchone()
+        if g is None:
+            print(f"SKIPPED '{item}': {name} has no game on {day}. Pass --date for the day of the game you locked.")
+            problems += 1
+            continue
+        game_id, score, _left, week, season, bar, signal = g
+        cur.execute(USED_SQL, {"league": league, "roster": args.roster_id, "week": week})
+        used = {r[0]: r for r in cur.fetchall()}
+        if slot == "UTIL":          # UTIL goes to UTIL1, then UTIL2
+            free = [s for s in ("UTIL1", "UTIL2") if s not in used]
+            slot = free[0] if free else "UTIL1"
+        cur.execute(POSITIONS_SQL, (sid,))
+        positions = (cur.fetchone() or [None])[0] or []
+        if positions and not args.force and not eligible(positions, base):
+            print(f"SKIPPED '{item}': {name} ({'/'.join(positions)}) is not eligible for {base}. Use --force to record anyway.")
+            problems += 1
+            continue
+        if slot in used and not args.replace:
+            print(f"SKIPPED '{item}': {slot} already has {used[slot][1]} recorded for week {week}. Use --replace to overwrite.")
+            problems += 1
+            continue
+        if slot in used:
+            cur.execute("DELETE FROM nba_lock_decisions WHERE league_id=%s AND roster_id=%s AND week_number=%s AND slot=%s", (league, args.roster_id, week, slot))
+        again = [v[0] for v in used.values() if v[1] == name and v[0] != slot]
+        record(cur, league, args.roster_id, season, week, slot, sid, nba, name,
+               {"id": game_id, "date": date.fromisoformat(str(day)), "score": score}, "manual")
+        conn.commit()
+        print(f"Recorded: {name} {float(score):.2f} on {day} -> {slot}, week {week}. "
+              + (f"Model said {signal or 'no signal'} (bar {float(bar):.2f})." if bar is not None else "Model had no signal."))
+        if again:
+            print(f"  (note: {name} is also recorded in {', '.join(again)} this week)")
+    cur.close()
+    conn.close()
+    if problems:
+        raise SystemExit(1)
+
+
+# --- command line ---
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("infer")
+    p.add_argument("--season-id", default="22026")
+    p.add_argument("--week", type=int)
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--recheck", action="store_true", help="dry-run only: ignore rows already recorded, to test the inference against known locks")
+    p.add_argument("--refinalize", action="store_true", help="re-derive closed weeks even if settled (automatic for weeks that ended within the last 7 days)")
+    p.set_defaults(fn=cmd_infer)
+    p = sub.add_parser("record")
+    p.add_argument("locks", nargs="*", help="NAME=SLOT, e.g. Mitchell=PG")
+    p.add_argument("--date", help="date of the game that was locked, YYYY-MM-DD (default: yesterday, America/Chicago)")
+    p.add_argument("--roster-id", type=int, default=MY_ROSTER_ID)
+    p.add_argument("--season-id", default="22026")
+    p.add_argument("--week", type=int, help="fantasy week (for --list, --remove, --from-sleeper)")
+    p.add_argument("--list", action="store_true")
+    p.add_argument("--from-sleeper", metavar="NAMES", help="comma-separated names you locked: reads each one's slot and score from your Sleeper lineup")
+    p.add_argument("--remove", metavar="SLOT")
+    p.add_argument("--replace", action="store_true")
+    p.add_argument("--force", action="store_true")
+    p.set_defaults(fn=cmd_record)
+    args = ap.parse_args()
+    if args.cmd == "infer" and args.recheck and not args.dry_run:
+        raise SystemExit("--recheck only works with --dry-run")
+    args.fn(args)
 
 
 if __name__ == "__main__":
