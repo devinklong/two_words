@@ -1,6 +1,6 @@
 """What did each rookie-draft slot turn into, measured against what the waiver wire hands out for free? Read-only.
 
-Needs sleeper_draft_picks (python scripts/sleeper/ingest_drafts.py) and nba_player_season_bio (draft year, to tell a rookie draft from a
+Needs sleeper_draft_picks (python scripts/ingest_sleeper.py drafts) and nba_player_season_bio (draft year, to tell a rookie draft from a
 startup draft). For every pick it follows the player through his first three seasons and compares his fantasy points per game with
 the REPLACEMENT LINE of that season: the average of the players ranked just below the starting pool (default ranks 91-110: 10 teams x
 9 starters = 90 starters, then the next 20 players, roughly who a manager can pick up). Like the lock bar, a pick is worth only what it
@@ -61,7 +61,7 @@ def main():
     for t in ("sleeper_draft_picks", "nba_player_season_bio"):
         cur.execute("SELECT to_regclass(%s)", (t,))
         if cur.fetchone()[0] is None:
-            raise SystemExit(f"{t} is missing: run scripts/sleeper/ingest_drafts.py and scripts/ingestion/load_player_season_bio.py first")
+            raise SystemExit(f"{t} is missing: run scripts/ingest_sleeper.py drafts and scripts/ingestion/load_player_season_bio.py first")
     cur.execute("SELECT season_id FROM current_season_config WHERE id = 1")
     current = cur.fetchone()[0]
 
@@ -70,7 +70,7 @@ def main():
                    FROM sleeper_draft_picks p JOIN sleeper_drafts d USING (draft_id) ORDER BY d.season, p.pick_no""")
     picks = cur.fetchall()
     if not picks:
-        raise SystemExit("no drafts loaded: run python scripts/sleeper/ingest_drafts.py")
+        raise SystemExit("no drafts loaded: run python scripts/ingest_sleeper.py drafts")
 
     # a draft is a ROOKIE draft when most of its identified players were drafted by the NBA that same year
     by_draft = defaultdict(list)

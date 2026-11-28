@@ -34,7 +34,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1]))
 from db_connection import get_connection
 
 sys.path.append(str(Path(__file__).resolve().parent))
-from build_sleeper_player_crosswalk import normalize_name
+from ingest_sleeper import normalize_name
 
 
 def get_pre_2026_players(cur):

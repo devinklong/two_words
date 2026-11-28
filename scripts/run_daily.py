@@ -17,7 +17,7 @@ Steps, in order (the ORDER MATTERS -- see docs/daily_runbook.md):
   5. ingest_nba.py games <dates>           (chains weekly-effective sync + gap_reasons/injuries; a game that fails on an
                                            unknown rookie is healed via ingest_nba.py players ID and the loader re-run)
   6. ingest_nba.py players --missing       (no-op unless game_logs has unknown players)
-  7. build_sleeper_player_crosswalk.py     (only if rostered players still lack an nba_player_id)
+  7. ingest_sleeper.py crosswalk         (only if rostered players still lack an nba_player_id)
   8. run_daily_sync.py                     (rosters, matchups, transactions, points snapshots)
   9. verify_current_league_independently.py --week W
  10. current-team snapshot (nba_api, feeds the schedule columns); then lock-signal check, FAAB balances, waiver_wire_finder, waiver_bid_advisor, my_lock_report and opponent_scout
@@ -109,14 +109,14 @@ def build_steps(game_date, season_id, week, run_crosswalk, lookback=2):
             f"AND t.season_id = '{season_id}' AND t.fantasy_score IS DISTINCT FROM f.fantasy_score"], True),
         ("log score corrections", [PY, "scripts/log_score_corrections.py"], False),
         ("audit game logs", [PY, "scripts/audit_game_logs.py", "--season-id", str(season_id)], False),
-        *([("sleeper crosswalk", [PY, "scripts/sleeper/build_sleeper_player_crosswalk.py"], False)] if run_crosswalk else []),
-        ("sleeper sync", [PY, "scripts/sleeper/run_daily_sync.py"], False),
+        *([("sleeper crosswalk", [PY, "scripts/ingest_sleeper.py", "crosswalk"], False)] if run_crosswalk else []),
+        ("sleeper sync", [PY, "scripts/ingest_sleeper.py", "daily"], False),
         ("table nba_lock_decisions (additive)", [*psql, "-f", "schema/tables/nba_lock_decisions.sql"], False),
         ("refresh scores saved in nba_lock_decisions", [*psql, "-c",
             "UPDATE nba_lock_decisions d SET fantasy_score = e.fantasy_score FROM game_fantasy_scores_weekly_effective e "
             "WHERE e.game_id = d.game_id AND e.player_id = d.nba_player_id AND d.fantasy_score IS DISTINCT FROM e.fantasy_score"], False),
-        ("sleeper injury status", [PY, "scripts/sleeper/ingest_player_status.py"], False),
-        ("sleeper lock flags", [PY, "scripts/sleeper/ingest_lock_flags.py", "--season-id", str(season_id)], False),
+        ("sleeper injury status", [PY, "scripts/ingest_sleeper.py", "status"], False),
+        ("sleeper lock flags", [PY, "scripts/ingest_sleeper.py", "flags", "--season-id", str(season_id)], False),
         ("infer locks from sleeper snapshots", [PY, "scripts/infer_lock_decisions.py", "--season-id", str(season_id)], False),
         ("standings vs Sleeper", [PY, "scripts/standings.py", "--check"], False),
         ("view nba_week_reconciliation (additive)", [*psql, "-f", "models/nba_week_reconciliation.sql"], False),

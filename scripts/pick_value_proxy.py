@@ -15,7 +15,7 @@ order (rank correlation) and, for 2025, which of the two predicted first-season 
 about +-1.96/sqrt(n-1) is distinguishable from chance (n = picks compared). Fantasy managers move players with immediate minutes up
 the board, so the stand-in tends to flatter LATE slots: if late slots still look empty here, that is a stronger result.
 
-Needs: scripts/ingestion/load_nba_draft_history.py, scripts/ingestion/load_player_season_minutes.py, scripts/sleeper/ingest_drafts.py.
+Needs: scripts/ingestion/load_nba_draft_history.py, scripts/ingestion/load_player_season_minutes.py, scripts/ingest_sleeper.py drafts.
 
 Usage (from ~/projects/two_words):  python scripts/pick_value_proxy.py [--line-start 91] [--line-end 110] [--min-games 20] [--slots]
   --slots   also list each of the 30 slots (10 classes per slot: noisy, for reference)
