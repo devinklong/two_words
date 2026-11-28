@@ -154,9 +154,9 @@ def run_step(sql_file, expect_name, expect_kind):
     print(f"  confirmed: {expect_name} exists. (full output: {log_path})")
 
 
-def run_python_script(script_path):
+def run_python_script(script_path, *args):
     print(f"Running {script_path}...")
-    subprocess.run([sys.executable, script_path], check=True)
+    subprocess.run([sys.executable, script_path, *args], check=True)
 
 
 def verify_params_populated():
@@ -169,7 +169,7 @@ def verify_params_populated():
 
     if not populated:
         print("FAIL: hold_value_curve_params_by_tier exists but is EMPTY -- "
-              "fit_hold_value_curve_by_tier.py did not populate it.")
+              "calibrate.py fit did not populate it.")
         return False
     print("PASS: hold_value_curve_params_by_tier is populated.")
     return True
@@ -290,7 +290,7 @@ def main():
 
     # --- percentage_to_lock / lock_signal tree ---
     run_step("models/percentage_to_lock.sql", "hold_value_curve_params_by_tier", "table")
-    run_python_script("scripts/fit_hold_value_curve_by_tier.py")
+    run_python_script("scripts/calibrate.py", "fit")
 
     if not verify_params_populated():
         sys.exit(1)
