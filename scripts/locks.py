@@ -588,7 +588,7 @@ def current_week(cur, season_id, week):
 
 
 def cmd_record(args):
-    from lineup_fit import eligible
+    from lineup import eligible
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("SELECT to_regclass('nba_lock_decisions')")

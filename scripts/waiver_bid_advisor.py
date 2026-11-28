@@ -29,7 +29,7 @@ How the suggestion is made (a transparent heuristic, not a model):
      because nobody can bid more than they have left.
   A tier with fewer than --min-sample past claims is marked 'thin': read it as a hint.
   4. FIT (added 10/21/26): for every team, the best 9-man lineup (PG, SG, G, SF, PF, F, C,
-     UTIL, UTIL; scripts/lineup_fit.py) is solved with and without the free agent. The
+     UTIL, UTIL; scripts/lineup.py) is solved with and without the free agent. The
      difference is how many fantasy points per game he adds to that team ("You +" is
      yours). Player values are each player's season average fantasy score (current season
      once 20 games, else the latest season, like the finder). A big bidder only counts as
@@ -200,7 +200,7 @@ def fetch_movers(conn, season_id):
 
 def fetch_fit_inputs(conn, league_id, season_id, value="avg", movers=frozenset(), mover_factor=1.0):
     """Returns (rosters, positions): rosters = {roster_id: [(value, positions), ...]}."""
-    from lineup_fit import KNOWN_POSITIONS
+    from lineup import KNOWN_POSITIONS
     cur = conn.cursor()
     cur.execute(POSITIONS_SQL)
     positions = {r[0]: list(r[1]) for r in cur.fetchall()}
@@ -234,7 +234,7 @@ def fetch_fit_inputs(conn, league_id, season_id, value="avg", movers=frozenset()
 
 def compute_gains(rosters, positions, target, values, value="avg"):
     """{roster_id: points per game the target adds to that team's best lineup}."""
-    from lineup_fit import best_lineup_value, lineup_gain
+    from lineup import best_lineup_value, lineup_gain
     # Score the candidate from the SAME table as the rosters (values), so both sides use one definition.
     # Fall back to the finder's own numbers only if he has no season stats row.
     cand_value = values.get(target.get("nba_player_id"))

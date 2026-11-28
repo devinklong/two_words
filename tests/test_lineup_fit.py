@@ -1,4 +1,4 @@
-"""Unit tests for scripts/lineup_fit.py with answers worked out by hand. No database needed.
+"""Unit tests for scripts/lineup.py with answers worked out by hand. No database needed.
 
 Run:  python tests/test_lineup_fit.py        (exit 0 = all pass; golden_check.py runs it too)
 """
@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from lineup_fit import best_lineup_value, eligible, lineup_gain, recommend_lock_slots, slot_supply
+from lineup import best_lineup_value, eligible, lineup_gain, recommend_lock_slots, slot_supply
 
 FULL = [(50, ["PG"]), (48, ["SG"]), (47, ["PG", "SG"]), (46, ["SF"]), (45, ["PF"]), (44, ["SF", "PF"]),
         (60, ["C"]), (40, ["C"]), (39, ["C"])]

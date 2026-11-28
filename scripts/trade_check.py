@@ -31,7 +31,7 @@ def pick(players, text):
 
 def evaluate(mine, theirs, get, give):
     """Lineup value before/after for both sides. mine/theirs: lists of {name, v, pos}; get from theirs, give from mine."""
-    from lineup_fit import best_lineup_value
+    from lineup import best_lineup_value
     L = lambda ps: best_lineup_value([(p["v"], p["pos"]) for p in ps])
     my_after = [p for p in mine if p not in give] + get
     th_after = [p for p in theirs if p not in get] + give
@@ -40,7 +40,7 @@ def evaluate(mine, theirs, get, give):
 
 def block(teams, mine, args):
     """Shop one of your players to every team: what each team's best lineup gains from him, and the best 1-for-1 return for you."""
-    from lineup_fit import best_lineup_value
+    from lineup import best_lineup_value
     L = lambda ps: best_lineup_value([(p["v"], p["pos"]) for p in ps])
     star = pick(mine, args.block)[0]
     m0 = L(mine)
@@ -118,7 +118,7 @@ def main():
     theirs = teams[args.partner]["players"]
 
     if args.list or not (args.get and args.give):
-        from lineup_fit import best_lineup_value
+        from lineup import best_lineup_value
         for rid in (args.roster_id, args.partner):
             ps = sorted(teams[rid]["players"], key=lambda p: -p["v"])
             tot = best_lineup_value([(p["v"], p["pos"]) for p in ps])

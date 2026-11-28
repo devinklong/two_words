@@ -199,7 +199,7 @@ def fetch_out(conn):
 def recommend_slots(conn, rows, args, day):
     """Fills r['slot'] for LOCK rows; returns (ctx_ok, notes, supply)."""
     from waiver_bid_advisor import fetch_schedule_context, fetch_player_teams, fetch_taxi, POSITIONS_SQL
-    from lineup_fit import slot_supply, recommend_lock_slots, SLOTS
+    from lineup import slot_supply, recommend_lock_slots, SLOTS
 
     cur0 = conn.cursor()
     cur0.execute("SELECT league_id FROM sleeper_current_league")
@@ -292,11 +292,11 @@ def recommend_slots(conn, rows, args, day):
 
 
 def apply_roster_lens(conn, rows, args, day):
-    """Adds the roster call to each row (see scripts/roster_lens.py): is this score worth locking given what your OTHER unlocked
+    """Adds the roster call to each row (see scripts/lineup.py): is this score worth locking given what your OTHER unlocked
     players can still do in the open slots? Returns a note for the report."""
     from waiver_bid_advisor import fetch_schedule_context, fetch_player_teams, POSITIONS_SQL, VALUES_SQL
-    from lineup_fit import SLOTS
-    from roster_lens import apply_lens, open_slot_list
+    from lineup import SLOTS
+    from lineup import apply_lens, open_slot_list
     st = getattr(args, "lens_state", None)
     if not st:
         return "Roster call skipped: no roster data."
@@ -388,7 +388,7 @@ def main():
         print(f"Did not play ({len(sat)}): {', '.join(sat)}")
     print("LOCK = score at or above his lock bar (LOCKED = already locked into a slot). PASS = below it with no games left. HOLD = below it, games left.")
     print("Roster call: LOCK/HOLD by comparing the score with what the open slot is worth from your OTHER players' remaining games "
-          "(margin vs that slot's bar). The Signal column is the player-only read; this one is about your roster. See scripts/roster_lens.py.")
+          "(margin vs that slot's bar). The Signal column is the player-only read; this one is about your roster. See scripts/lineup.py.")
     print("Lock into: position slots before G/F before UTIL; among eligible ones, the slot with the fewest games left for the rest of your roster.")
     print("Assumes every slot is open unless you pass --filled; counts every rostered player except taxi and anyone Sleeper lists as Out (other injury statuses are not used yet).")
     print("Lock right: LOCK rows = how often a score this far above the bar was not beaten later that week (history);"
