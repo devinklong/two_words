@@ -1,8 +1,8 @@
--- GUARD: this file drops views that other views depend on. Run it only through scripts/rebuild_lock_pipeline.py, which passes
+-- GUARD: this file drops views that other views depend on. Run it only through scripts/calibrate.py rebuild, which passes
 -- -v rebuild_lock_pipeline=1 and rebuilds everything downstream in order. Run alone, it would leave the lock signal missing.
 \if :{?rebuild_lock_pipeline}
 \else
-\echo 'REFUSING TO RUN: use python scripts/rebuild_lock_pipeline.py (needs psql 13+ for this guard)'
+\echo 'REFUSING TO RUN: use python scripts/calibrate.py rebuild (needs psql 13+ for this guard)'
 \quit
 \endif
 
@@ -59,7 +59,7 @@
 -- to score slightly higher here than the real Sleeper result; that gap
 -- is now closed for any game covered by the backfill.
 
--- CASCADE is deliberate: game_fantasy_scores is the base of the lock pipeline tree, which rebuild_lock_pipeline.py drops and
+-- CASCADE is deliberate: game_fantasy_scores is the base of the lock pipeline tree, which calibrate.py rebuild drops and
 -- recreates whole (it checks for unexpected dependent views before running this file).
 DROP VIEW IF EXISTS game_fantasy_scores CASCADE;
 

@@ -1,8 +1,8 @@
--- GUARD: this file drops views that other views depend on. Run it only through scripts/rebuild_lock_pipeline.py, which passes
+-- GUARD: this file drops views that other views depend on. Run it only through scripts/calibrate.py rebuild, which passes
 -- -v rebuild_lock_pipeline=1 and rebuilds everything downstream in order. Run alone, it would leave the lock signal missing.
 \if :{?rebuild_lock_pipeline}
 \else
-\echo 'REFUSING TO RUN: use python scripts/rebuild_lock_pipeline.py (needs psql 13+ for this guard)'
+\echo 'REFUSING TO RUN: use python scripts/calibrate.py rebuild (needs psql 13+ for this guard)'
 \quit
 \endif
 

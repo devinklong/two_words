@@ -78,7 +78,7 @@ dependent objects (`game_fantasy_scores_weekly`,
 separate chains both failed in practice — each only knew about half
 the tree — and one of those failures briefly took down a previously
 fully-working pipeline. Replaced both with a single
-`scripts/rebuild_lock_pipeline.py` covering the full, true 11-step
+`scripts/calibrate.py rebuild` covering the full, true 11-step
 order in one command. Each step is verified by checking directly
 whether the object it produces exists (not by trusting `psql`'s exit
 code, since these files intentionally bundle core DDL with
@@ -101,7 +101,7 @@ views silently stale. Same underlying gap as `patch_list.md` #4
 architectural, not just "nice to track."
 
 **Update 8/23/26 — this same regression check earned its keep for real.**
-When item #9 below (`ownable_player_pool`) broke, `rebuild_lock_pipeline.py`'s
+When item #9 below (`ownable_player_pool`) broke, `calibrate.py rebuild`'s
 final check caught it immediately and correctly: Jokić's `lock_bar` came
 back `None` instead of a number, and the split shifted. Exactly the
 "rebuild runs clean but produces silently wrong numbers" failure mode
@@ -264,7 +264,7 @@ ever computed the live bootstrap window — meaning every OTHER season
 silently got ZERO rows in the view. This collapsed `game_lock_signal`
 (which joins `ownable_player_pool`) from ~122,573 rows down to ~9,509
 — roughly one season's worth of data total across the entire 5-season
-history. Caught by `rebuild_lock_pipeline.py`'s own regression check
+history. Caught by `calibrate.py rebuild`'s own regression check
 (item #4 above) — Jokić's `lock_bar` on a known date returned `None`
 instead of a number. Not caught by the original bootstrap fix's own
 verification, which only checked total pool size and the rolling/

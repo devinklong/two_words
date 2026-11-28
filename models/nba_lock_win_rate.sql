@@ -11,7 +11,7 @@
 -- consumers should cap k at 3.
 --
 -- Depends on: player_season_fantasy_stats, game_fantasy_scores_weekly_effective, lock_bar().
--- scripts/rebuild_lock_pipeline.py recreates it after game_lock_signal.
+-- scripts/calibrate.py rebuild recreates it after game_lock_signal.
 CREATE OR REPLACE VIEW nba_lock_win_rate AS
 WITH ranked_pool AS (
     SELECT player_id, season_id, avg_fantasy_score, stddev_fantasy_score,

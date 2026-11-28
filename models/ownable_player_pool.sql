@@ -1,8 +1,8 @@
--- GUARD: this file drops views other views depend on. Run it only through scripts/rebuild_lock_pipeline.py, which passes
+-- GUARD: this file drops views other views depend on. Run it only through scripts/calibrate.py rebuild, which passes
 -- -v rebuild_lock_pipeline=1 and then rebuilds everything downstream in order. Run alone, it would leave the lock signal missing.
 \if :{?rebuild_lock_pipeline}
 \else
-\echo 'REFUSING TO RUN: use python scripts/rebuild_lock_pipeline.py (needs psql 13+ for this guard)'
+\echo 'REFUSING TO RUN: use python scripts/calibrate.py rebuild (needs psql 13+ for this guard)'
 \quit
 \endif
 
@@ -19,7 +19,7 @@
 -- who don't have that yet for the CURRENT live season specifically
 -- (read from current_season_config, not hardcoded).
 --
--- FIXED 8/23/26 (real bug, caught by a rebuild_lock_pipeline.py
+-- FIXED 8/23/26 (real bug, caught by a calibrate.py rebuild
 -- regression check, not by anything in the original #9 verification):
 -- the first version of this bootstrap filtered current_season_stats to
 -- ONLY the current season_id — which meant every OTHER season silently

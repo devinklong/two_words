@@ -166,7 +166,7 @@ from `game_lock_signal` — see `architecture_risks.md` #9.
 
 **Final state:** 0 mismatches on both `player_scores` (against
 `game_fantasy_scores`) and `team_scores` (against the real app), full
-`rebuild_lock_pipeline.py` run clean against an updated known-good
+`calibrate.py rebuild` run clean against an updated known-good
 baseline (LOCK/HOLD/PASS split and Jokić `lock_bar` both shifted
 slightly from the pre-fix numbers — expected, reflecting the corrected
 formula, not a regression).

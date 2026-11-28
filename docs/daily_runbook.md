@@ -225,7 +225,7 @@ proposed, not built); dynasty value backtest over 5 seasons (proposed).
 
 ## Do NOT run casually
 
-- `scripts/rebuild_lock_pipeline.py` has no --help: it just runs the whole
+- `scripts/calibrate.py rebuild` runs the whole
   rebuild, DROPs with CASCADE included. After 2026 data enters the database
   its final regression check (LOCK/HOLD/PASS 52.7/24.3/23.0, Jokic
   lock_bar 79.465) will legitimately drift; that is a re-baseline, not a bug.
@@ -280,7 +280,7 @@ proposed, not built); dynasty value backtest over 5 seasons (proposed).
   (see step 6). Expect this most nights early in the season.
 
 ## Team-change (mover) adjustment (added 10/22/26)
-Defined in `models/ownable_player_pool.sql` (the single source; `rebuild_lock_pipeline.py` applies it).
+Defined in `models/ownable_player_pool.sql` (the single source; `calibrate.py rebuild` applies it).
 The `nba_player_movers` view (players whose team now differs from their last game before this season) is
 created in that same file. `ownable_player_pool` multiplies a mover's avg and stddev by 0.90 while his stats are
 still 'rolling' (under 20 games this season), so lock bars and the finder's SpikeBar reflect a likely smaller role.
@@ -289,7 +289,7 @@ Why 0.90: movers' first 20 games ran ~0.89x their prior season vs ~0.98x for non
 `waiver_bid_advisor.py` applies the same idea to lineup gains (`--mover-factor`, default 0.90) and marks movers with `*`.
 To change the factor, edit the 0.90 in models/ownable_player_pool.sql and rebuild. Do NOT run that file by itself
 casually: it starts with `DROP VIEW ... CASCADE`, which drops game_lock_signal and anything downstream;
-use `python scripts/rebuild_lock_pipeline.py` so everything is recreated in order.
+use `python scripts/calibrate.py rebuild` so everything is recreated in order.
 Check speed after a rebuild: `\timing` then `SELECT COUNT(*) FROM game_lock_signal;`
 
 ## Schedule growth check (added 10/22/26)

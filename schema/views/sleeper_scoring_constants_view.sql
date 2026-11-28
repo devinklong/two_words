@@ -1,8 +1,8 @@
--- GUARD: this file drops views that other views depend on. Run it only through scripts/rebuild_lock_pipeline.py, which passes
+-- GUARD: this file drops views that other views depend on. Run it only through scripts/calibrate.py rebuild, which passes
 -- -v rebuild_lock_pipeline=1 and rebuilds everything downstream in order. Run alone, it would leave the lock signal missing.
 \if :{?rebuild_lock_pipeline}
 \else
-\echo 'REFUSING TO RUN: use python scripts/rebuild_lock_pipeline.py (needs psql 13+ for this guard)'
+\echo 'REFUSING TO RUN: use python scripts/calibrate.py rebuild (needs psql 13+ for this guard)'
 \quit
 \endif
 
@@ -36,7 +36,7 @@
 -- support them (see game_fantasy_scores_view.sql header).
 
 -- CASCADE is deliberate here: this is the root of the lock pipeline, so the drop takes out the whole downstream tree on purpose
--- (11 views, listed in EXPECTED_ROOT_DEPENDENTS in scripts/rebuild_lock_pipeline.py). rebuild_lock_pipeline.py checks that list
+-- (11 views, listed in EXPECTED_ROOT_DEPENDENTS in scripts/calibrate.py rebuild). calibrate.py rebuild checks that list
 -- BEFORE running this file and stops if a view outside it has been built on this one, then rebuilds the full tree in order.
 DROP VIEW IF EXISTS sleeper_scoring_constants CASCADE;
 
