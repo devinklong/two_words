@@ -3,7 +3,7 @@
 -- locked_points is the sum of that team's recorded lock rows, scored from the OFFICIAL NBA box scores as they stand now.
 -- Sleeper freezes a week's total when the week ends, so it can hold the score from before a later NBA stat correction.
 -- explained_diff is that effect: the (credited minus official) score of the corrected games in the matched combination
--- (see log_score_corrections.py). reconciled = they match to the cent, either directly or once explained_diff is applied.
+-- (see locks.py corrections). reconciled = they match to the cent, either directly or once explained_diff is applied.
 -- checksum_status: unique / offset = the lock choice is proven; multi / ambiguous = scores match but several game
 -- combinations add up to the same total; no_match = rows written 'unverified' and the totals do not agree.
 ALTER TABLE sleeper_roster_week_totals ADD COLUMN IF NOT EXISTS explained_diff numeric NOT NULL DEFAULT 0;

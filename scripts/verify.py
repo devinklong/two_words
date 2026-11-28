@@ -22,7 +22,7 @@
   python scripts/verify.py golden   [--record [--force]]   Freezes completed data (seasons 22021-22025, season 22026 weeks 1-2) in
                                        tests/golden/expected.json and proves a refactor or rebuild did not change it. Also checks
                                        fixed invariants and runs the lineup unit tests. Re-record only on purpose.
-Every check exits 1 on a failure, so run_daily.py can stop and alert.
+Every check exits 1 on a failure, so daily.py can stop and alert.
 """
 import argparse
 import csv

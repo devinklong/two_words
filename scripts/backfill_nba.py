@@ -3,7 +3,7 @@
     python scripts/backfill_nba.py season 2025-26               every rostered player's box scores for a whole season
     python scripts/backfill_nba.py player "Alex Caruso" 2022-23 one player's season, after an isolated timeout
     python scripts/backfill_nba.py team-stats [--season-id S]   team box scores into team_game_stats
-    python scripts/backfill_nba.py fouls [--season-id S]        technical and flagrant fouls from play-by-play (run_daily calls it)
+    python scripts/backfill_nba.py fouls [--season-id S]        technical and flagrant fouls from play-by-play (daily.py calls it)
     python scripts/backfill_nba.py minutes [--season-id S] [--since DATE] [--dry-run]   re-round minutes saved truncated
     python scripts/backfill_nba.py absences [--season-id S] [--dry-run]                 rebuild player_absences from the logs
 

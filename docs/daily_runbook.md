@@ -1,7 +1,7 @@
 # Daily runbook (live season)
 
 Written 10/20/26, the 2026-27 season opener. Run from the project root.
-`scripts/run_daily.py` does steps 2-11 in one command; this doc is the
+`scripts/daily.py run` does steps 2-11 in one command; this doc is the
 manual version with checkpoints, for the first run(s) and for debugging.
 If a step times out or the terminal hangs, set a query limit first:
 `export PGOPTIONS='-c statement_timeout=20000'`, and use `psql -P pager=off`
@@ -67,7 +67,7 @@ If a step times out or the terminal hangs, set a query limit first:
    The loader exits 0 even when a game fails, so read its output for
    "game(s) failed". A failure on a foreign key naming a player_id means that
    rookie isn't in `nba_players` yet (nba_api's static list lags behind
-   debuts). `run_daily.py` handles this itself: it adds the player with
+   debuts). `daily.py run` handles this itself: it adds the player with
    `scripts/ingestion/add_player_by_id.py` and reloads, up to 5 rounds (one
    game can hide several rookies; the insert stops at the first). By hand:
    `PYTHONPATH=scripts python scripts/ingestion/add_player_by_id.py ID [ID ...]`
@@ -85,7 +85,7 @@ If a step times out or the terminal hangs, set a query limit first:
 
 8. Sleeper crosswalk (rookies who have now played), then sync
    `python scripts/sleeper/build_sleeper_player_crosswalk.py`
-   `python scripts/sleeper/run_daily_sync.py`
+   `python scripts/ingest_sleeper.py daily`
    Any rookie still "Unmatched" (e.g. a name-format mismatch like "AJ" vs
    "A.J.") needs a manual crosswalk row with match_method='manual' (see
    cleaning_logs/). Brandon Williams (sleeper 2397) is ambiguous: 1585 vs
@@ -137,9 +137,9 @@ If a step times out or the terminal hangs, set a query limit first:
       (`percentage_to_lock`), which was built only from below-bar scores and so is not valid for LOCK rows.
       Create the view once: `psql -d postgres -f models/nba_lock_win_rate.sql` (the rebuild pipeline recreates it).
       Caveats: the DB has no record of which slots you already locked (hence --filled), and games left
-      ignore injuries/rest. Also runs as a log-only smoke step in run_daily.py.
+      ignore injuries/rest. Also runs as a log-only smoke step in daily.py run.
    d. Matchup analysis (your roster_id is 8):
-      `python scripts/league_reports.py scout 8 --week 1 --season-id 22026`  (8 = sweetdiddlydee; also set as MY_ROSTER_ID in scripts/run_daily.py)
+      `python scripts/league_reports.py scout 8 --week 1 --season-id 22026`  (8 = sweetdiddlydee; also set as MY_ROSTER_ID in scripts/daily.py run)
       Unmatched rookies show "no crosswalk match" until step 8 resolves them.
 
 11. Preflight, then commit
@@ -149,17 +149,17 @@ If a step times out or the terminal hangs, set a query limit first:
 
 ## After it works: every morning
 
-`python scripts/run_daily.py --dry-run` (read the plan), then `python scripts/run_daily.py`.
+`python scripts/daily.py run --dry-run` (read the plan), then `python scripts/daily.py run`.
 It loads yesterday's games, stops at the first failure, writes
 `scripts/logs/daily_<date>.log`, and ends with the verifier and preflight.
 Run it AFTER the last West Coast game has finished (morning is fine).
 
 ## Lock flags, corrections and monitoring (added 10/31/26)
 
-What runs each hour (`run_daily.py --lite`, launchd every 60 min) and each morning (full run, 08:30):
+What runs each hour (`daily.py run --lite`, launchd every 60 min) and each morning (full run, 08:30):
 - **Game logs and team results:** re-pulled for a rolling window, 2 days before the game date (10 days on Monday mornings, which re-checks the whole week that
   just closed; `--lookback N` overrides). Anything the NBA corrected overwrites the saved number and is logged in `game_log_changes`.
-- **Score corrections:** `log_score_corrections.py` records each corrected player-game's score before and after (`game_score_corrections`), and the saved
+- **Score corrections:** `locks.py corrections` records each corrected player-game's score before and after (`game_score_corrections`), and the saved
   lock rows are refreshed to the corrected score.
 - **Lock flags:** `scripts/sleeper/ingest_lock_flags.py` reads Sleeper's own lock flags for the current week (and the last week for 7 days) into
   `sleeper_lock_flags`, matching Sleeper game ids to NBA games in `sleeper_game_map`. `infer_lock_decisions.py` then records them in `nba_lock_decisions` as
@@ -168,7 +168,7 @@ What runs each hour (`run_daily.py --lite`, launchd every 60 min) and each morni
   game of the week, and every team's nine slots must add up to Sleeper's final total (`fpts`), or the difference must be a logged NBA correction. The morning run
   repeats this automatically for 7 days after a week closes.
 
-Reading `python scripts/health_summary.py` (one line per area; RED exits 1):
+Reading `python scripts/daily.py health` (one line per area; RED exits 1):
 - **lock flags:** YELLOW = no refresh for 6 h (Sleeper or the Mac is down); RED = 24 h, or a flagged game could not be matched to an NBA game. Run
   `python scripts/sleeper/ingest_lock_flags.py` by hand and read its message; an unmatched game usually means `team_schedule` has not loaded that day.
 - **week N:** RED = a team's locks do not add up to Sleeper's total and no correction explains it; YELLOW = adds up but the lock choice is not proven.
@@ -200,7 +200,7 @@ until one is rostered; week 1 totals for rosters 5 and 7 differ from Sleeper's b
 - **When a team will not add up:** `infer_lock_decisions.py --week N --dry-run` prints a "why" for each slot: Sleeper's total, what the best picks add to, and any slot
   where Sleeper reported a value that is none of the player's games.
 - **Commissioner rulings:** when the league changes a total by hand, run
-  `python scripts/record_ruling.py --week 2 --roster 2 --total 375.75 --note "<reason>"` (add `--dry-run` first). It stores Sleeper's current total, marks the team
+  `python scripts/locks.py ruling --week 2 --roster 2 --total 375.75 --note "<reason>"` (add `--dry-run` first). It stores Sleeper's current total, marks the team
   `ruling`, and records the gap to the NBA-truth locks as `explained_diff`. The week-end solve skips ruled teams and the health line counts them as proven.
   Locks always stay NBA truth. Week 2 roster 2 (Folger): Jarace Walker was dropped by a waiver claim before the week closed, Sleeper showed an empty F slot and a
   348.65 total, then the league voted to restore the win and the total became 375.75 (locks 370.35, ruling +5.40).
@@ -213,7 +213,7 @@ until one is rostered; week 1 totals for rosters 5 and 7 differ from Sleeper's b
   history rebuilt. The normal 2-day (10 on Monday) lookback never reaches preseason.
 - **Season-to-date check:** `python scripts/verify.py season` (read-only, exit 1 on a FAIL) prints one line per layer: audit, games loaded, fantasy scores,
   lock scores, lock flags vs stored locks, each closed week's reconciliation, 9 lock rows per team-week, and the current week so far. Run it after
-  `python scripts/run_daily.py` whenever the data was touched by hand.
+  `python scripts/daily.py run` whenever the data was touched by hand.
 - **Trade tools:** `scripts/roster_tools.py trade --block "<player>"` ranks every team by how much its best lineup gains from the player and lists the best one-for-one return;
   `--get "A,B" --give "C"` prices one trade and finds the owner by name. Value is spike level (average plus 1.25 sd). Picks and FAAB are not modeled.
 - **League rules (Sleeper settings):** 1 keeper, 3 taxi slots for 2 years (vets allowed, deadline week 4), 3 draft rounds, pick trading on, 2 IR slots (Out and

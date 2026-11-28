@@ -5,6 +5,8 @@
     python scripts/locks.py record --from-sleeper Castle,Mitchell,Giannis [--week N]
     python scripts/locks.py record --list [--week N]          what is recorded for the week
     python scripts/locks.py record --remove PG [--week N]     undo a mistaken record
+    python scripts/locks.py corrections                       store what NBA stat corrections changed (the score BEFORE the correction)
+    python scripts/locks.py ruling --week 2 --roster 2 --total 375.75 --note "restored W after waiver drop" [--dry-run]
 
 A lock is one player's score from one game, frozen into one lineup slot for the fantasy week. Sleeper's matchup points DRIFT (an
 unlocked slot follows the player's latest game, can lag, and even a finished week was seen changing), so `infer` works the locks out
@@ -145,7 +147,7 @@ def week_totals(cur, league, season_id, week, closed_weeks, dry, refresh=False):
                     (league, season_id))
         for w, r, pts, st in cur.fetchall():
             if w == week:
-                stored[r] = (float(pts), st)   # status 'ruling' = a commissioner change; never re-derived (see record_ruling.py)
+                stored[r] = (float(pts), st)   # status 'ruling' = a commissioner change; never re-derived (see locks.py ruling)
             elif w < week:
                 prior[r] += float(pts)
                 prior_weeks.add(w)
@@ -588,7 +590,7 @@ def current_week(cur, season_id, week):
 
 
 def cmd_record(args):
-    from lineup import eligible
+    from lineup_fit import eligible
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("SELECT to_regclass('nba_lock_decisions')")
@@ -717,6 +719,92 @@ def cmd_record(args):
         raise SystemExit(1)
 
 
+# --- corrections: what a game scored BEFORE the NBA's later stat corrections ---
+# game_log_changes keeps every stat the NBA corrected after we first saved it (old and new value). Sleeper freezes a week's total at
+# the end of the week, so a team's Sleeper total can include the old score for a game the NBA then corrected. For each corrected
+# player-game this stores the score the ORIGINAL stat line would have earned next to the current score (game_score_corrections), so
+# infer and nba_week_reconciliation can explain, not hide, a difference from Sleeper's total. No scoring weights are copied here: the
+# old stats go back for one row inside a savepoint, game_fantasy_scores_weekly_full is read, and the savepoint rolls back (game_logs is
+# never changed). Safe to re-run; it recomputes every corrected row each time.
+
+CORRECTIONS_DDL = """CREATE TABLE IF NOT EXISTS game_score_corrections (
+    game_id text NOT NULL, player_id bigint NOT NULL, original_score numeric NOT NULL, current_score numeric NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (game_id, player_id))"""
+
+
+def cmd_corrections(args):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT to_regclass('game_log_changes')")
+    if cur.fetchone()[0] is None:
+        print("No game_log_changes yet; nothing to do.")
+        return conn.close()
+    cur.execute(CORRECTIONS_DDL)
+    cur.execute("SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'game_logs'")
+    types = dict(cur.fetchall())
+    cur.execute("""SELECT DISTINCT ON (game_id, player_id, column_name) game_id, player_id, column_name, old_value
+                   FROM game_log_changes ORDER BY game_id, player_id, column_name, changed_at""")
+    rows = defaultdict(dict)   # (game, player) -> {column: the value we first saved}
+    for gid, pid, col, old in cur.fetchall():
+        if col in types:
+            rows[(gid, int(pid))][col] = old
+    kept = removed = 0
+    for (gid, pid), cols in rows.items():
+        cur.execute("SELECT fantasy_score FROM game_fantasy_scores_weekly_full WHERE game_id = %s AND player_id = %s", (gid, pid))
+        now = cur.fetchone()
+        if not now:
+            continue
+        cur.execute("SAVEPOINT original_stats")
+        for col, old in cols.items():
+            cur.execute(f"UPDATE game_logs SET {col} = %s::{types[col]} WHERE game_id = %s AND player_id = %s", (old, gid, pid))
+        cur.execute("SELECT fantasy_score FROM game_fantasy_scores_weekly_full WHERE game_id = %s AND player_id = %s", (gid, pid))
+        before = cur.fetchone()
+        cur.execute("ROLLBACK TO SAVEPOINT original_stats")
+        if not before or round(float(now[0]) - float(before[0]), 2) == 0:
+            cur.execute("DELETE FROM game_score_corrections WHERE game_id = %s AND player_id = %s", (gid, pid))
+            removed += 1
+            continue
+        cur.execute("""INSERT INTO game_score_corrections (game_id, player_id, original_score, current_score)
+                       VALUES (%s,%s,%s,%s)
+                       ON CONFLICT (game_id, player_id) DO UPDATE SET original_score = EXCLUDED.original_score,
+                           current_score = EXCLUDED.current_score, updated_at = now()""", (gid, pid, before[0], now[0]))
+        kept += 1
+    conn.commit()
+    print(f"{len(rows)} corrected player-game(s) checked: {kept} changed the fantasy score, {removed} did not.")
+    cur.close(); conn.close()
+
+# --- ruling: a commissioner decision changed a team's week total ---
+# Our locks are NBA truth. When Sleeper's total for a team differs because of a league decision (a restored win, a points adjustment,
+# a dropped player's slot counted or not), no lock choice can add up to it. This stores Sleeper's current total for that team and week,
+# marks it status 'ruling' and sets explained_diff to the gap, so nba_week_reconciliation shows the team as reconciled and the health
+# check stays green. infer never re-derives a ruled team.
+
+def cmd_ruling(args):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT league_id FROM sleeper_current_league")
+    league = cur.fetchone()[0]
+    cur.execute("""SELECT COALESCE(SUM(fantasy_score), 0), COUNT(*) FROM nba_lock_decisions
+                   WHERE league_id = %s AND season_id = %s AND week_number = %s AND roster_id = %s""",
+                (league, args.season_id, args.week, args.roster))
+    locks, n = cur.fetchone()
+    if n == 0:
+        raise SystemExit("no lock rows for that team and week; run scripts/locks.py infer first")
+    gap = round(args.total - float(locks), 2)
+    print(f"week {args.week} roster {args.roster}: {n} locks add to {float(locks):.2f}; Sleeper shows {args.total:.2f}; ruling gap {gap:+.2f}")
+    if args.dry_run:
+        print("(dry run, nothing written)")
+        return
+    cur.execute("""INSERT INTO sleeper_roster_week_totals (league_id, season_id, week_number, roster_id, final_points, status, note, explained_diff)
+                   VALUES (%s,%s,%s,%s,%s,'ruling',%s,%s)
+                   ON CONFLICT (league_id, season_id, week_number, roster_id)
+                   DO UPDATE SET final_points = EXCLUDED.final_points, status = 'ruling', note = EXCLUDED.note,
+                                 explained_diff = EXCLUDED.explained_diff, recorded_at = now()""",
+                (league, args.season_id, args.week, args.roster, args.total, "league ruling: " + args.note, gap))
+    conn.commit()
+    print("recorded")
+    cur.close(); conn.close()
+
 # --- command line ---
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -740,6 +828,15 @@ def main():
     p.add_argument("--replace", action="store_true")
     p.add_argument("--force", action="store_true")
     p.set_defaults(fn=cmd_record)
+    sub.add_parser("corrections", help="store the score before the NBA's stat corrections").set_defaults(fn=cmd_corrections)
+    p = sub.add_parser("ruling", help="record a commissioner change to a team's week total")
+    p.add_argument("--season-id", default="22026")
+    p.add_argument("--week", type=int, required=True)
+    p.add_argument("--roster", type=int, required=True)
+    p.add_argument("--total", type=float, required=True, help="the team's total as Sleeper shows it now")
+    p.add_argument("--note", required=True)
+    p.add_argument("--dry-run", action="store_true")
+    p.set_defaults(fn=cmd_ruling)
     args = ap.parse_args()
     if args.cmd == "infer" and args.recheck and not args.dry_run:
         raise SystemExit("--recheck only works with --dry-run")

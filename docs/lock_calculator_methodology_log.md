@@ -36,7 +36,7 @@ decision taken. Append new entries at the bottom of each section; do not rewrite
 | 10/27/26 | Sleeper season total `fpts` vs app, week 1 | 9 of 10 exact to the cent (roster 4: 360.30 vs app 358.30) | `fpts` used as the final week total |
 | 10/27/26 | Frozen-slot rule on rosters 7 and 8 (known app answers) | Without a best-game gate 2 of 4 detections wrong (API lag); with gate + never-swapped-out rule 17 of 18 slots right | Gate and swap rule kept |
 | 10/27/26 | Week-end total check (nine slots must add to `fpts`) on rosters 7, 8 | Unique combination = the app's nine locked games, both teams | Used as the week-end step |
-| 10/28/26 | Technical/flagrant scan: 0 of 43 games this season had been scanned | After scan + stored-score refresh (50 rows lowered): rosters 5-9 each have one exact combination; 2.00 offsets gone | Scan + refresh added to `run_daily.py` |
+| 10/28/26 | Technical/flagrant scan: 0 of 43 games this season had been scanned | After scan + stored-score refresh (50 rows lowered): rosters 5-9 each have one exact combination; 2.00 offsets gone | Scan + refresh added to `daily.py run` |
 | 10/29/26 | Game-log audit coverage | Audit covered 3 of 81 games: `team_schedule` results were blank, so most games were skipped | Loaders changed from insert-once to upsert with a change log; audit now 81 of 81 |
 | 10/30/26 | Week 1 week-end solve on the values Sleeper itself reported after the week closed | Exactly one combination per team for 10 of 10 rosters; game-score checksum alone had picked wrong games for rosters 1, 3, 4, 5 by coincidence | Observed-values method is the primary week-end solve; checksum is the fallback |
 | 10/30/26 | Totals vs NBA corrections | Two rosters' Sleeper totals are lower or higher by the exact amount of a later NBA stat correction (Daniels -2.00; Clingan -2.00 and Reed +3.00) | Database follows the official NBA box score; the gap is stored as `explained_diff` and shown as explained |
@@ -56,11 +56,11 @@ decision taken. Append new entries at the bottom of each section; do not rewrite
   did not match the app's final scores. Lagging unlocked slots look exactly like locks for 2+ days (George, LeBron). The endpoint has no lock flag, and a lock on
   the game just played changes nothing in it, so a lock is only visible after the player's next game. Rules now: best game so far, never swapped out of the
   slot, decided once; week-end check against `fpts`. The 'infer from final API state' rule (`sleeper_final`) was removed.
-- **10/28: technical fouls never scanned for the new season.** `run_daily.py` did not call the scan, and the weekly-effective table never updates stored rows,
+- **10/28: technical fouls never scanned for the new season.** `daily.py run` did not call the scan, and the weekly-effective table never updates stored rows,
   so 2.00 gaps appeared (Haliburton, Edwards, Jerome). Fixed with a daily scan and a refresh step.
 - **10/28-30: loaders froze early data.** `load_team_schedule` and `load_game_logs` used insert-once, so a box score pulled mid-game (first five minutes) or
   a result the NBA corrected a day later never changed. Now both upsert, re-pull a rolling window (3 days; 10 on Monday mornings), and write every changed
-  value to `game_log_changes`. `log_score_corrections.py` turns those into before/after fantasy scores in `game_score_corrections`.
+  value to `game_log_changes`. `locks.py corrections` turns those into before/after fantasy scores in `game_score_corrections`.
 - **10/29-30: stats.nba.com read timeouts** killed range loads (8 games on 10/28). Loader retries with 5/10/20 s backoff, 60 s timeout, 0.6 s between games, and
   continues past a failed day (exit code 1 at the end). A game that fails on a rookie missing from `nba_players` is healed by `add_player_by_id.py` and reloaded.
 - **10/30: Sleeper freezes the week's total; the NBA corrects later.** Sleeper's final week total can hold a pre-correction score (Daniels, Clingan, Reed).

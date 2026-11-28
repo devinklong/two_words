@@ -10,8 +10,8 @@
 
 Dates are YYYY-MM-DD. Re-running a date is safe: rows the NBA has since corrected are updated, and every change is
 logged in game_log_changes. Rules kept here (docs/rules.md): minutes are rounded, not truncated; one failed game
-rolls back alone; every API call retries; a failed day or team exits 1 so run_daily retries; failed games print
-"N game(s) failed" and exit 0, which is how run_daily spots an unknown rookie and heals it.
+rolls back alone; every API call retries; a failed day or team exits 1 so daily.py retries; failed games print
+"N game(s) failed" and exit 0, which is how daily.py spots an unknown rookie and heals it.
 """
 import argparse
 import os
@@ -253,7 +253,7 @@ def games_for_day(day):
         time.sleep(PAUSE)
     annotate_gaps(conn, day.isoformat(), day.isoformat())      # both bounds: exactly this day, not the rest of the season
     conn.close()
-    if failed:                         # run_daily reads these lines to heal an unknown rookie, so the wording is fixed
+    if failed:                         # daily.py reads these lines to heal an unknown rookie, so the wording is fixed
         print(f"{len(failed)} game(s) failed:")
         print("\n".join(f"  - {gid}: {err}" for gid, err in failed))
     return new
@@ -425,10 +425,10 @@ def cmd_season(args):
     counts = set(per_team.values())
     if len(per_team) != 30:
         problems.append(f"{len(per_team)} teams (expected 30)")
-    if len(counts) != 1:
-        problems.append(f"teams differ in game count: {dict(Counter(per_team.values()))}")
-    elif not 78 <= next(iter(counts)) <= 82:
-        problems.append(f"{next(iter(counts))} games per team (expected 78 to 82)")
+    # While the NBA publishes the Cup knockouts, teams legitimately differ by a game or two (22 teams at 82, 8 at 81 on 11/28/26);
+    # a truncated feed shows up as a team below 78 or a spread wider than that.
+    if counts and (min(counts) < 78 or max(counts) > 82 or max(counts) - min(counts) > 2):
+        problems.append(f"games per team out of range: {dict(sorted(Counter(per_team.values()).items()))} (expected 78 to 82, within 2 of each other)")
     print(f"{len(rows) // 2} games with known teams for {args.season}; {skipped} placeholder game(s) skipped "
           f"(NBA Cup knockouts, filled in after group play, so re-run daily).")
     if problems and not args.force:

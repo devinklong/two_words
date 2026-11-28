@@ -46,7 +46,7 @@ from zoneinfo import ZoneInfo
 
 from common import get_connection
 
-MY_ROSTER_ID = 8  # sweetdiddlydee (same as run_daily.py)
+MY_ROSTER_ID = 8  # sweetdiddlydee (same as daily.py)
 
 # --- queries: one row per rostered player who played that day ---
 
@@ -356,7 +356,7 @@ def main():
     cur.execute("SELECT COUNT(*) FROM game_fantasy_scores_weekly_effective WHERE game_date = %s AND season_id = %s", (day, args.season_id))
     if cur.fetchone()[0] == 0 and date.fromisoformat(day) < date.today():
         print(f"\nNo scores are loaded for {day} (or there were no NBA games). Run the daily load first so every game and "
-              f"recorded lock is up to date:\n  python scripts/run_daily.py --date {day}")
+              f"recorded lock is up to date:\n  python scripts/daily.py run --date {day}")
         return
     cur.execute(REPORT_SQL, params)
     rows = [{"name": r[0], "starter": r[1], "sid": r[2], "nba_id": r[3], "game_id": r[4], "score": float(r[5]),

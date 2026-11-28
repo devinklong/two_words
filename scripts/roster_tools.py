@@ -34,7 +34,7 @@ from lineup import KNOWN_POSITIONS, best_lineup_value, lineup_gain
 
 # --- constants and queries ---
 
-MY_ROSTER_ID = 8  # sweetdiddlydee (same as run_daily.py)
+MY_ROSTER_ID = 8  # sweetdiddlydee (same as daily.py)
 
 
 SPIKE_SD = 1.25  # same spike definition as the finder: average + 1.25 * standard deviation
