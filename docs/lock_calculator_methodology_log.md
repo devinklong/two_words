@@ -12,7 +12,7 @@ decision taken. Append new entries at the bottom of each section; do not rewrite
 4. **Odds.** HOLD/PASS rows: `percentage_to_lock = 1 - a*(1-(1-b)^g)` by tier and effective games left g (fitted on below-bar games).
    LOCK rows: `nba_lock_win_rate`, the historical share of locks at that tier, games left and gap above the bar that were not beaten later that week.
    Games left use a back-to-back factor of 0.9805.
-5. **Roster lens** (`roster_lens.py`). For each open slot: take your other unlocked, eligible players and their remaining games; fill the other
+5. **Roster lens** (`lineup.py`). For each open slot: take your other unlocked, eligible players and their remaining games; fill the other
    open slots first (scarcest first, best player each); simulate the remaining days from each player's mean and sd (normal, cut at 0);
    working back from the last day, `V = E[max(best draw that day, V_next)]` gives the slot's bar. Today's scores are then matched to open
    slots to maximize margin over the bar (assignment problem): LOCK, HOLD, or TAKEN (a better score fills the slot).
@@ -36,7 +36,7 @@ decision taken. Append new entries at the bottom of each section; do not rewrite
 | 10/27/26 | Sleeper season total `fpts` vs app, week 1 | 9 of 10 exact to the cent (roster 4: 360.30 vs app 358.30) | `fpts` used as the final week total |
 | 10/27/26 | Frozen-slot rule on rosters 7 and 8 (known app answers) | Without a best-game gate 2 of 4 detections wrong (API lag); with gate + never-swapped-out rule 17 of 18 slots right | Gate and swap rule kept |
 | 10/27/26 | Week-end total check (nine slots must add to `fpts`) on rosters 7, 8 | Unique combination = the app's nine locked games, both teams | Used as the week-end step |
-| 10/28/26 | Technical/flagrant scan: 0 of 43 games this season had been scanned | After scan + stored-score refresh (50 rows lowered): rosters 5-9 each have one exact combination; 2.00 offsets gone | Scan + refresh added to `run_daily.py` |
+| 10/28/26 | Technical/flagrant scan: 0 of 43 games this season had been scanned | After scan + stored-score refresh (50 rows lowered): rosters 5-9 each have one exact combination; 2.00 offsets gone | Scan + refresh added to `daily.py run` |
 | 10/29/26 | Game-log audit coverage | Audit covered 3 of 81 games: `team_schedule` results were blank, so most games were skipped | Loaders changed from insert-once to upsert with a change log; audit now 81 of 81 |
 | 10/30/26 | Week 1 week-end solve on the values Sleeper itself reported after the week closed | Exactly one combination per team for 10 of 10 rosters; game-score checksum alone had picked wrong games for rosters 1, 3, 4, 5 by coincidence | Observed-values method is the primary week-end solve; checksum is the fallback |
 | 10/30/26 | Totals vs NBA corrections | Two rosters' Sleeper totals are lower or higher by the exact amount of a later NBA stat correction (Daniels -2.00; Clingan -2.00 and Reed +3.00) | Database follows the official NBA box score; the gap is stored as `explained_diff` and shown as explained |
@@ -56,11 +56,11 @@ decision taken. Append new entries at the bottom of each section; do not rewrite
   did not match the app's final scores. Lagging unlocked slots look exactly like locks for 2+ days (George, LeBron). The endpoint has no lock flag, and a lock on
   the game just played changes nothing in it, so a lock is only visible after the player's next game. Rules now: best game so far, never swapped out of the
   slot, decided once; week-end check against `fpts`. The 'infer from final API state' rule (`sleeper_final`) was removed.
-- **10/28: technical fouls never scanned for the new season.** `run_daily.py` did not call the scan, and the weekly-effective table never updates stored rows,
+- **10/28: technical fouls never scanned for the new season.** `daily.py run` did not call the scan, and the weekly-effective table never updates stored rows,
   so 2.00 gaps appeared (Haliburton, Edwards, Jerome). Fixed with a daily scan and a refresh step.
 - **10/28-30: loaders froze early data.** `load_team_schedule` and `load_game_logs` used insert-once, so a box score pulled mid-game (first five minutes) or
   a result the NBA corrected a day later never changed. Now both upsert, re-pull a rolling window (3 days; 10 on Monday mornings), and write every changed
-  value to `game_log_changes`. `log_score_corrections.py` turns those into before/after fantasy scores in `game_score_corrections`.
+  value to `game_log_changes`. `locks.py corrections` turns those into before/after fantasy scores in `game_score_corrections`.
 - **10/29-30: stats.nba.com read timeouts** killed range loads (8 games on 10/28). Loader retries with 5/10/20 s backoff, 60 s timeout, 0.6 s between games, and
   continues past a failed day (exit code 1 at the end). A game that fails on a rookie missing from `nba_players` is healed by `add_player_by_id.py` and reloaded.
 - **10/30: Sleeper freezes the week's total; the NBA corrects later.** Sleeper's final week total can hold a pre-correction score (Daniels, Clingan, Reed).
@@ -98,9 +98,9 @@ Tests
 - **Week 1 against the app (16 screenshots):** 87 of 90 slot scores exact; the other 3 explained by NBA corrections (Daniels -2.00, Clingan -2.00, Reed +3.00). 10 of 10 teams add up.
 - **Week 2 against the app (11/2, 89 filled slots):** 89 of 89 match on player and score; nine teams' slots add to the league total; roster 2 slots add to 348.65 against a
   league total of 375.75. 66 locks came from Sleeper flags, 21 from checksum, 3 unverified (roster 2).
-- **Season to date (11/4, `verify_season_to_date.py`):** audit clean, 107 played games all loaded and scored, 199 of 199 lock scores equal the official score, 149 of 149 Sleeper
+- **Season to date (11/4, `verify.py season`):** audit clean, 107 played games all loaded and scored, 199 of 199 lock scores equal the official score, 149 of 149 Sleeper
   flags match the stored locks, weeks 1 and 2 reconcile 10 of 10.
-- **Normal-scores assumption (11/7, `test_score_distribution.py`, 49,913 pool player-games over five seasons, in sample):** shape is close to normal (skew 0.31, excess
+- **Normal-scores assumption (11/7, `analysis.py distribution`, 49,913 pool player-games over five seasons, in sample):** shape is close to normal (skew 0.31, excess
   kurtosis 0.10; 2.9% of games above +2 sd against 2.3% for a normal curve; lower tier skew 0.41, 3.2%). At or above the bar, the share of locks beaten by a later game that
   week was within 4.2 points of the normal model in every group and within 2.2 in most; the largest gap (3 games left, 0-5 above the bar: real 44.6% vs 48.7%, n 698) is about
   2 standard errors and in the direction expected when a player misses a later game (the model assumes every later game is played). No group with 100+ cases was off by 5 points.

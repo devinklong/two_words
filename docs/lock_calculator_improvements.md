@@ -1,6 +1,6 @@
 # Lock calculator: improvements, in order
 
-Added 10/26/26. This is the work list for the lock calculator (`my_lock_report.py`, `roster_lens.py`, `game_lock_signal`). Items 1-8 come first
+Added 10/26/26. This is the work list for the lock calculator (`lock_report.py`, `lineup.py`, `game_lock_signal`). Items 1-8 come first
 because the opponent-aware step (item 9) builds on them: a "should I push the bar because I am behind" rule is only as good as the
 estimates of what each side can still score. Methodology and test results are logged in `lock_calculator_methodology_log.md`.
 
@@ -20,7 +20,7 @@ estimates of what each side can still score. Methodology and test results are lo
 6. **Slot-independence in the lens.** Other open slots claim the best players first, but the same player can still matter for two slots
    across days. Measure how much that biases the bar against a full joint simulation.
 7. **Reliable lock tracking.** Sleeper's API does not flag locks, and mid-week inference from frozen slots was wrong twice (Holmgren,
-   Queen), so it is off. Until a reliable signal exists: `record_lock.py --from-sleeper` for you, week-end final locks for every team.
+   Queen), so it is off. Until a reliable signal exists: `locks.py record --from-sleeper` for you, week-end final locks for every team.
    Check Monday's run: 9 slots for each of 10 teams. Investigate whether the app's own requests expose locks (user would inspect them).
 8. **Schedule effects inside the lens.** Back-to-back fatigue (x0.9805), rest days and games-left by day are in the bar for single players
    but not yet in the lens's day-by-day simulation.
