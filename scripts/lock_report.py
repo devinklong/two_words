@@ -1,8 +1,8 @@
 """
-scripts/my_lock_report.py
+scripts/lock_report.py
 
 LOCK / HOLD / PASS read for every player on YOUR roster who played on a given day.
-Added 10/22/26. Read-only.
+Read-only. (Was my_lock_report.py.)
 
 Starts from your roster (roster_ownership) joined to that day's player-games
 (game_fantasy_scores_weekly_effective), then attaches the lock signal from
@@ -33,22 +33,22 @@ Columns:
 Starters ('S') are the players in your lineup now.
 
 Run (from project root):
-    python scripts/my_lock_report.py                 (yesterday, roster 8)
-    python scripts/my_lock_report.py --date 2026-10-20
-    python scripts/my_lock_report.py --filled PG,UTIL   (slots you have already locked this week)
-    python scripts/my_lock_report.py --locked Mitchell=PG,Zubac=C   (same, naming the players; also hides them from the advice)
-    python scripts/my_lock_report.py --roster-id 8 --season-id 22026
+    python scripts/lock_report.py                 (yesterday, roster 8)
+    python scripts/lock_report.py --date 2026-10-20
+    python scripts/lock_report.py --filled PG,UTIL   (slots you have already locked this week)
+    python scripts/lock_report.py --locked Mitchell=PG,Zubac=C   (same, naming the players; also hides them from the advice)
+    python scripts/lock_report.py --roster-id 8 --season-id 22026
 """
 
 import argparse
-import sys
 from datetime import date, datetime, timedelta
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
-sys.path.append(str(Path(__file__).resolve().parent))
+from common import get_connection
 
 MY_ROSTER_ID = 8  # sweetdiddlydee (same as run_daily.py)
+
+# --- queries: one row per rostered player who played that day ---
 
 REPORT_SQL = """
 SELECT COALESCE(ro.player_name, '(unmatched rookie, sleeper id ' || ro.sleeper_player_id || ')'),
@@ -102,6 +102,8 @@ WHERE ro.roster_id = %(roster)s
 ORDER BY 1
 """
 
+
+# --- the report table: signal label, historical "lock right" rate, formatting ---
 
 def signal_label(row):
     if str(row.get("slot") or "").startswith("locked"):
@@ -175,6 +177,8 @@ def format_rows(rows):
                      f"{r['left']:>5.1f} {pct:>10}  {signal_label(r):<10} {lens_txt:<22} {r.get('slot') or '':<10} {note}")
     return lines
 
+
+# --- roster context: who is out, who is already locked, which slot to lock into ---
 
 def fetch_out(conn):
     """{sleeper_player_id: injury_status} for players Sleeper lists as Out / IR right now (sleeper_injury_spells, read at most 3 days
@@ -291,6 +295,8 @@ def recommend_slots(conn, rows, args, day):
     return True, notes, supply
 
 
+# --- roster call: is the score worth locking given the rest of the roster (math lives in lineup.py) ---
+
 def apply_roster_lens(conn, rows, args, day):
     """Adds the roster call to each row (see scripts/lineup.py): is this score worth locking given what your OTHER unlocked
     players can still do in the open slots? Returns a note for the report."""
@@ -330,6 +336,8 @@ def apply_roster_lens(conn, rows, args, day):
     return f"Roster call uses {len(open_slots)} open slot(s): {', '.join(open_slots) or 'none'}"
 
 
+# --- main ---
+
 def main():
     ap = argparse.ArgumentParser(description="Lock/hold read for your roster's players on a given day.")
     ap.add_argument("--date", help="YYYY-MM-DD (default: yesterday, America/Chicago)")
@@ -342,7 +350,6 @@ def main():
 
     day = args.date or (datetime.now(ZoneInfo("America/Chicago")).date() - timedelta(days=1)).isoformat()
 
-    from db_connection import get_connection
     conn = get_connection()
     cur = conn.cursor()
     params = {"day": day, "season": args.season_id, "roster": args.roster_id}

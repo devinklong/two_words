@@ -12,7 +12,7 @@ decision taken. Append new entries at the bottom of each section; do not rewrite
 4. **Odds.** HOLD/PASS rows: `percentage_to_lock = 1 - a*(1-(1-b)^g)` by tier and effective games left g (fitted on below-bar games).
    LOCK rows: `nba_lock_win_rate`, the historical share of locks at that tier, games left and gap above the bar that were not beaten later that week.
    Games left use a back-to-back factor of 0.9805.
-5. **Roster lens** (`roster_lens.py`). For each open slot: take your other unlocked, eligible players and their remaining games; fill the other
+5. **Roster lens** (`lineup.py`). For each open slot: take your other unlocked, eligible players and their remaining games; fill the other
    open slots first (scarcest first, best player each); simulate the remaining days from each player's mean and sd (normal, cut at 0);
    working back from the last day, `V = E[max(best draw that day, V_next)]` gives the slot's bar. Today's scores are then matched to open
    slots to maximize margin over the bar (assignment problem): LOCK, HOLD, or TAKEN (a better score fills the slot).

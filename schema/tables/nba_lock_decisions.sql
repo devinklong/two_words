@@ -1,5 +1,5 @@
 -- nba_lock_decisions: which player/game you locked into which lineup slot, per fantasy week (added 10/23/26).
--- Written by scripts/record_lock.py. Read by scripts/my_lock_report.py to know which slots are already used.
+-- Written by scripts/locks.py record. Read by scripts/lock_report.py to know which slots are already used.
 -- Each row also freezes the model's read at the time (bar, signal, tier, games left), so later analysis can
 -- compare what the model said with what you did and with what happened (join game_fantasy_scores_weekly_effective
 -- for the scores of the games that came after). One row per slot per week; UTIL is stored as UTIL1 / UTIL2.

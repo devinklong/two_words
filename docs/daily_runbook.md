@@ -127,7 +127,7 @@ If a step times out or the terminal hangs, set a query limit first:
       `remaining` should match the Sleeper app. A nonzero
       `other_budget_movement` means FAAB was traded or a bid is not stored.
    c4. Your lock report (who on your roster played yesterday, LOCK/HOLD/PASS, and where to lock):
-      `python scripts/my_lock_report.py` (add `--date YYYY-MM-DD` for another day, `--filled PG,UTIL` for slots you already locked this week)
+      `python scripts/lock_report.py` (add `--date YYYY-MM-DD` for another day, `--filled PG,UTIL` for slots you already locked this week)
       "Lock into" rule: position slots (PG/SG/SF/PF/C) before G/F before UTIL. When a player fits several
       slots in a tier, he goes in the slot with the FEWEST games left for the rest of your roster (e.g. a PG/SG
       goes to SG if your PG-eligible players have more games coming). Biggest score-over-bar gets first pick.
@@ -163,7 +163,7 @@ What runs each hour (`run_daily.py --lite`, launchd every 60 min) and each morni
   lock rows are refreshed to the corrected score.
 - **Lock flags:** `scripts/sleeper/ingest_lock_flags.py` reads Sleeper's own lock flags for the current week (and the last week for 7 days) into
   `sleeper_lock_flags`, matching Sleeper game ids to NBA games in `sleeper_game_map`. `infer_lock_decisions.py` then records them in `nba_lock_decisions` as
-  source `sleeper_flag`. `my_lock_report.py` reads that table, so a lock you make in the app is treated as used within the hour.
+  source `sleeper_flag`. `lock_report.py` reads that table, so a lock you make in the app is treated as used within the hour.
 - **Week end (Monday morning):** run `python scripts/infer_lock_decisions.py --week N --refinalize` once and read the output. Unflagged slots take the player's last
   game of the week, and every team's nine slots must add up to Sleeper's final total (`fpts`), or the difference must be a logged NBA correction. The morning run
   repeats this automatically for 7 days after a week closes.
@@ -191,7 +191,7 @@ until one is rostered; week 1 totals for rosters 5 and 7 differ from Sleeper's b
 
 - **Injury feed:** `scripts/sleeper/ingest_player_status.py` (morning run only, Sleeper asks for one read of its players file per day) keeps one row per continuous
   injury spell in `sleeper_injury_spells` (open spell = `ended_at` NULL) and one row per read in `sleeper_injury_runs`. Only `injury_status` counts; Sleeper's `status`
-  field holds codes (ACT, FA, RET) that say nothing about health. A reply under 300 players is a bad read and writes nothing. `my_lock_report.py` leaves anyone
+  field holds codes (ACT, FA, RET) that say nothing about health. A reply under 300 players is a bad read and writes nothing. `lock_report.py` leaves anyone
   listed Out or IR out of games left. Health line "injuries": GREEN up to 30 h since the last read, YELLOW to 72 h, RED after.
 - **Dropped players:** `sleeper_player_ids` keeps the Sleeper to NBA id of every player ever seen, because roster lookups only hold current players (week 1 roster 5
   could not solve once a dropped player was missing). `infer_lock_decisions.py` builds that map each run.
