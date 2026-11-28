@@ -21,7 +21,7 @@
                                        NBA count in sleeper_foul_overrides (self-healing: restored when Sleeper agrees again).
   python scripts/verify.py golden   [--record [--force]]   Freezes completed data (seasons 22021-22025, season 22026 weeks 1-2) in
                                        tests/golden/expected.json and proves a refactor or rebuild did not change it. Also checks
-                                       fixed invariants and runs the lineup unit tests. Re-record only on purpose.
+                                       fixed invariants and runs the unit tests. Re-record only on purpose.
   python scripts/verify.py cascade  [--only TEXT]   Read-only: lists what every DROP ... CASCADE in models/, schema/ and scripts/ .sql
                                        files would take down with it in the live database. DATA = a table is dropped, SILENT = other views
                                        vanish and the file does not rebuild them, clean = CASCADE does nothing, absent = not in the database.
@@ -1119,12 +1119,12 @@ def cmd_golden(args):
         print(f"{'PASS' if ok else 'FAIL'}  {name:<34} {msg if not ok else ''}")
         failures += 0 if ok else 1
     try:
-        r = subprocess.run([sys.executable, str(ROOT / "tests" / "test_lineup_fit.py")], capture_output=True, text=True, timeout=120)
+        r = subprocess.run([sys.executable, str(ROOT / "tests" / "test_pipeline.py"), "--no-db"], capture_output=True, text=True, timeout=120)
         ok = r.returncode == 0
-        print(f"{'PASS' if ok else 'FAIL'}  unit tests (lineup_fit)            {'' if ok else (r.stdout + r.stderr).strip().splitlines()[-3:]}")
+        print(f"{'PASS' if ok else 'FAIL'}  unit tests (pipeline)              {'' if ok else (r.stdout + r.stderr).strip().splitlines()[-3:]}")
         failures += 0 if ok else 1
     except Exception as e:
-        print(f"FAIL  unit tests (lineup_fit): {e}")
+        print(f"FAIL  unit tests (pipeline): {e}")
         failures += 1
     print(f"\n{'ALL GOLDEN CHECKS PASS' if not failures else str(failures) + ' GOLDEN CHECK(S) FAILED'}")
     sys.exit(1 if failures else 0)
