@@ -27,8 +27,8 @@
 -- If a future column is added to the table, add it to BOTH lists below.
 --
 -- Run standalone:
---   psql -h 127.0.0.1 -U devinlong -d postgres -f schema/tables/sync_game_fantasy_scores_weekly_effective.sql
--- Also chained automatically at the end of load_daily_game_logs.py.
+--   psql -d two_words -f schema/sync_weekly_effective.sql
+-- Also run automatically by `ingest_nba.py games` and by `calibrate.py rebuild`.
 INSERT INTO game_fantasy_scores_weekly_effective (
     game_id, player_id, team_id, opponent_team_id, season_id, game_date,
     is_home, wl, minutes, pts, reb, oreb, dreb, ast, stl, blk, tov,
@@ -72,7 +72,7 @@ WHERE existing.player_id IS NULL;
 -- kept a too-low games_remaining / effective_games_remaining forever. This UPDATE re-derives the
 -- schedule-based columns for rows whose week ended within the last 21 days and fixes any that differ,
 -- so a late schedule addition is picked up on the next daily run. Older weeks still need the manual
--- DELETE + re-run described in docs/daily_runbook.md. Only these five schedule-derived columns are touched.
+-- DELETE + re-run described in docs/runbook.md. Only these five schedule-derived columns are touched.
 -- Must stay the LAST statement before the "-- ====" divider: the Python wrapper reads its rowcount.
 UPDATE game_fantasy_scores_weekly_effective existing
 SET games_before_in_week            = src.games_before_in_week,

@@ -11,7 +11,7 @@ morning and it loads last night's games). The week comes from fantasy_weeks. A g
 (ingest_nba.py players IDS) and re-run; a failed step marked retry runs once more after a pause. --lite is the hourly game-night run
 (game logs, fouls, sleeper sync, lock inference). --lookback re-pulls that many days before the game date (default 2; 10 on Monday
 mornings, which re-checks the week that just closed; 0 for --lite). Overlapping runs skip themselves (lock file).
-The database comes from the DB_NAME environment variable (default postgres); every step, including the psql ones, uses it, so the
+The database comes from the DB_NAME environment variable (default two_words); every step, including the psql ones, uses it, so the
 whole routine can be tried on a copy of the database.
 
 health: GREEN / YELLOW / RED per area and overall; exit 1 only on RED.
@@ -47,7 +47,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 LOG_DIR = SCRIPTS / "logs"
 PY = sys.executable
-DB_NAME = os.environ.get("DB_NAME", "postgres")
+DB_NAME = os.environ.get("DB_NAME", "two_words")
 PSQL = ["psql", "-d", DB_NAME]    # the same database as common.get_connection(), so a test run never touches another one
 MY_ROSTER_ID = 8  # sweetdiddlydee -- used by the lock report and scout smoke tests
 TZ = ZoneInfo("America/Chicago")
@@ -157,7 +157,7 @@ def run_once(cmd, log):
 def run_step(name, cmd, retry, log, heal_players=False):
     """heal_players: for the game-log loader. That script exits 0 even when a game fails, so
     scan its output; if a game failed on an unknown player_id (a rookie missing from
-    nba_players), add the player via add_player_by_id.py and re-run, up to MAX_HEAL_ROUNDS.
+    nba_players), add the player via ingest_nba.py players IDS and re-run, up to MAX_HEAL_ROUNDS.
     Any 'game(s) failed' left over counts as a FAIL."""
     attempts = 2 if retry else 1
     start = time.time()

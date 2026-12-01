@@ -1,153 +1,70 @@
-# Database schema — key relationships
+# Schema
 
-Generated 8/17/26 from a live query against `information_schema` — every
-primary and foreign key constraint actually enforced in Postgres, not
-inferred from folder structure or file contents. See
-`docs/patch_list.md` #4 for how the underlying `schema_migrations`
-inventory (46 deployed objects) was built.
+Six files in `schema/` build everything. All are safe to re-run except the two guarded ones, which run only through `calibrate.py rebuild`.
+
+| File | Holds | Re-run |
+|---|---|---|
+| `tables.sql` | every stored table, foreign-key ordered | additive, safe (`daily.py` runs it) |
+| `league_views.sql` | Sleeper-derived views, schedule/advanced-stats views, the back-to-back materialized view, `nba_week_reconciliation` | `CREATE OR REPLACE`, safe (`daily.py` runs it) |
+| `fantasy_weeks.sql` | the 24 weeks per season, additive fill | safe |
+| `score_views.sql` | the scoring tree, rooted at `sleeper_scoring_constants` | guarded, DROP CASCADE |
+| `sync_weekly_effective.sql` | fills `game_fantasy_scores_weekly_effective` and repairs the last 21 days | safe after the views exist |
+| `lock_views.sql` | hold-curve table and function, `percentage_to_lock`, pool, `lock_bar()`, signal, win rate, outcomes | guarded |
+
+Some tables are created inline by the script that owns them: `nba_game_log_audit`, `sleeper_foul_overrides`, `player_absences`, `game_score_corrections`, `game_log_changes`, `nba_schedule_count_log`, `nba_player_season_bio`, `nba_player_season_minutes`, `nba_draft_history`, the Sleeper draft and injury tables, `sleeper_game_map`, `sleeper_lock_flags`, `sleeper_player_ids`, `sleeper_roster_week_totals`.
+
+Naming: `nba_players` (was `players`).
+
+## Lock pipeline (one tree)
 
 ```mermaid
-erDiagram
-  PLAYERS ||--o{ GAME_LOGS : player_id
-  TEAMS ||--o{ GAME_LOGS : team_id
-  TEAMS ||--o{ GAME_LOGS : opponent_team_id
-  PLAYERS ||--o{ GAP_REASONS : player_id
-  TEAMS ||--o{ GAP_REASONS : team_id
-  TEAMS ||--o{ TEAM_SCHEDULE : team_id
-  TEAMS ||--o{ TEAM_SCHEDULE : opponent_team_id
-  PLAYERS ||--o{ SLEEPER_PLAYER_CROSSWALK : nba_player_id
-  SLEEPER_LEAGUES ||--o{ SLEEPER_MATCHUPS : league_id
-  SLEEPER_LEAGUES ||--o{ SLEEPER_ROSTERS : league_id
-  SLEEPER_LEAGUES ||--o{ SLEEPER_TRANSACTIONS : league_id
-  SLEEPER_LEAGUES ||--o{ SLEEPER_USERS : league_id
-
-  PLAYERS {
-    int player_id PK
-  }
-  TEAMS {
-    int team_id PK
-  }
-  GAME_LOGS {
-    string game_id PK
-    int player_id PK
-    int team_id FK
-    int opponent_team_id FK
-  }
-  GAP_REASONS {
-    string game_id PK
-    int player_id PK
-    int team_id FK
-  }
-  TEAM_SCHEDULE {
-    int team_id PK
-    string game_id PK
-    int opponent_team_id FK
-  }
-  TEAM_GAME_STATS {
-    string game_id PK
-    int team_id PK
-  }
-  GAME_FANTASY_SCORES_WEEKLY_EFFECTIVE {
-    string game_id PK
-    int player_id PK
-  }
-  FANTASY_WEEKS {
-    int week_number PK
-    string season_id PK
-  }
-  HOLD_VALUE_CURVE_PARAMS_BY_TIER {
-    string tier PK
-  }
-  SCHEMA_MIGRATIONS {
-    string filename PK
-  }
-  SLEEPER_LEAGUES {
-    string league_id PK
-  }
-  SLEEPER_MATCHUPS {
-    int week PK
-    int roster_id PK
-    string league_id "PK, FK"
-  }
-  SLEEPER_ROSTERS {
-    int roster_id PK
-    string league_id "PK, FK"
-  }
-  SLEEPER_TRANSACTIONS {
-    string transaction_id PK
-    string league_id FK
-  }
-  SLEEPER_USERS {
-    string user_id PK
-    string league_id "PK, FK"
-  }
-  SLEEPER_PLAYER_CROSSWALK {
-    string sleeper_player_id PK
-    int nba_player_id FK
-  }
-  SLEEPER_MATCHUP_POINTS_SNAPSHOTS {
-    string league_id PK
-    timestamp synced_at PK
-    int roster_id PK
-    int week PK
-  }
-  STAFF {
-    int id PK
-  }
+flowchart TD
+    game_logs[("game_logs")] --> gfs("game_fantasy_scores")
+    consts("sleeper_scoring_constants") --> gfs
+    fouls[("player_technical_flagrant_fouls")] --> gfs
+    gfs --> psfs("player_season_fantasy_stats")
+    psfs --> tiers("player_tiers")
+    gfs --> gfsw("game_fantasy_scores_weekly")
+    gfsw --> ctx("weekly_context / _full")
+    ctx --> eff[("game_fantasy_scores_weekly_effective")]
+    b2b("team_schedule_b2b_flags") --> eff
+    tiers --> inuse("nba_player_tiers_in_use")
+    eff --> p2l("percentage_to_lock")
+    inuse --> p2l
+    curve[("hold_value_curve_params_by_tier")] --> p2l
+    psfs --> pool("ownable_player_pool")
+    movers("nba_player_movers") --> pool
+    pool --> signal("game_lock_signal")
+    p2l --> signal
+    bar["lock_bar()"] --> signal
+    signal --> wr("nba_lock_win_rate")
+    dec[("nba_lock_decisions")] --> out("nba_lock_decision_outcomes")
+    eff --> out
+    signal --> report{{"lock_report.py"}}
 ```
 
-## What this does and doesn't show
+Rectangles are stored tables, rounded shapes are views, hexagons are scripts. The root (`sleeper_scoring_constants`) is dropped with CASCADE on purpose and everything below is rebuilt by `calibrate.py rebuild`; the 11 dependents are listed in `EXPECTED_ROOT_DEPENDENTS`.
 
-- **Columns shown are PK/FK only**, not full table definitions — every
-  table here has more columns than drawn; this diagram exists to show
-  relationships and keys, not a full data dictionary.
-- **No line ≠ no relationship** — several tables carry no FK constraint
-  even where a real relationship exists in practice:
-  `game_fantasy_scores_weekly_effective` almost certainly relates to
-  `game_logs` by `(game_id, player_id)`, `team_game_stats` plausibly
-  relates to `teams`/`game_logs` — neither is enforced at the DB level.
-  `fantasy_weeks`, `hold_value_curve_params_by_tier`,
-  `schema_migrations`, and `staff` are genuinely standalone, no FK
-  either way.
-- **`sleeper_matchup_points_snapshots` has no FK to `sleeper_leagues`**
-  despite carrying a `league_id` column — worth tightening if the table
-  ever needs referential integrity enforced rather than just assumed.
-- **Views are not shown.** Postgres views (`player_tiers`,
-  `game_lock_signal`, `historical_matchup_results`, `ownable_player_pool`,
-  and ~27 others — see `schema_migrations` for the full deployed list)
-  don't carry physical FK constraints, so `information_schema` can't see
-  them. They sit logically downstream of the tables above, joined via
-  each view's own `JOIN` clauses rather than enforced keys.
+## Core tables and keys
 
-## Regenerating this
+- `nba_players(player_id PK)`, `teams(team_id PK)`.
+- `game_logs(game_id, player_id)` PK; FKs to `nba_players` and `teams` (team and opponent).
+- `team_schedule(team_id, game_id)` PK; `team_game_stats(game_id, team_id)`.
+- `gap_reasons(game_id, player_id)`: why a player missed a game.
+- `game_fantasy_scores_weekly_effective(game_id, player_id)`: stored scores with games-remaining columns; no enforced FK.
+- `fantasy_weeks(season_id, week_number)`; `hold_value_curve_params_by_tier(tier)`; `current_season_config`.
+- `nba_lock_decisions`: one row per team-week-slot (player, game, score, and a `source` such as `sleeper_flag`, `checksum`, `manual`, `ruling` or `unverified`).
+- `sleeper_leagues`, `sleeper_rosters`, `sleeper_users`, `sleeper_matchups`, `sleeper_transactions`: keyed by `league_id` (rosters and users are current state only). `sleeper_player_crosswalk(sleeper_player_id -> nba_player_id)` with `sleeper_player_fantasy_positions`. `sleeper_matchup_points_snapshots` is an append-only change log used only to infer locks.
+- `nba_player_current_team`, `nba_player_exclusions`.
+
+## Regenerating the constraint list
 
 ```bash
-psql postgres -c "
-SELECT
-    tc.table_name,
-    tc.constraint_type,
-    kcu.column_name,
-    ccu.table_name AS references_table,
-    ccu.column_name AS references_column
+psql two_words -c "
+SELECT tc.table_name, tc.constraint_type, kcu.column_name, ccu.table_name AS references_table
 FROM information_schema.table_constraints tc
-JOIN information_schema.key_column_usage kcu
-    ON tc.constraint_name = kcu.constraint_name
+JOIN information_schema.key_column_usage kcu USING (constraint_name)
 LEFT JOIN information_schema.constraint_column_usage ccu
-    ON tc.constraint_name = ccu.constraint_name
-    AND tc.constraint_type = 'FOREIGN KEY'
-WHERE tc.constraint_type IN ('PRIMARY KEY', 'FOREIGN KEY')
-  AND tc.table_name IN (
-    'fantasy_weeks', 'game_fantasy_scores_weekly_effective', 'game_logs',
-    'gap_reasons', 'hold_value_curve_params_by_tier', 'players',
-    'schema_migrations', 'sleeper_leagues', 'sleeper_matchup_points_snapshots',
-    'sleeper_matchups', 'sleeper_player_crosswalk', 'sleeper_rosters',
-    'sleeper_transactions', 'sleeper_users', 'staff', 'team_game_stats',
-    'team_schedule', 'teams'
-  )
-ORDER BY tc.table_name, tc.constraint_type DESC;
-"
+  ON tc.constraint_name = ccu.constraint_name AND tc.constraint_type = 'FOREIGN KEY'
+WHERE tc.constraint_type IN ('PRIMARY KEY','FOREIGN KEY') ORDER BY 1, 2 DESC;"
 ```
-
-The table list in the `IN (...)` clause is the live `\dt` inventory as
-of 8/17/26 — update it if new tables are added, or the diagram will
-silently miss them.

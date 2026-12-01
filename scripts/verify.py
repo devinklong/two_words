@@ -200,8 +200,8 @@ WHERE season_id = %s ORDER BY checked_at DESC LIMIT 1
 
 
 REBUILD = (
-    "    psql -d postgres -c \"DELETE FROM game_fantasy_scores_weekly_effective WHERE game_date >= '2026-11-30'\"\n"
-    "    python scripts/sync_game_fantasy_scores_weekly_effective.py\n"
+    "    psql -d two_words -c \"DELETE FROM game_fantasy_scores_weekly_effective WHERE game_date >= '2026-11-30'\"\n"
+    "    psql -d two_words -f schema/sync_weekly_effective.sql\n"
     "  (adjust the date to the earliest week that contains a newly added game)"
 )
 
@@ -1005,7 +1005,7 @@ QUERIES = {
                        FROM player_season_fantasy_stats WHERE season_id < '22026' GROUP BY 1 ORDER BY 1""",
     "lock_signal_counts": """SELECT season_id, player_stats_source, lock_signal, count(*) FROM game_lock_signal
                              WHERE season_id < '22026' GROUP BY 1, 2, 3 ORDER BY 1, 2, 3""",
-    "lock_bar_sums": """SELECT season_id, count(*), round(sum(lock_bar)::numeric, 2), round(sum(percentage_to_lock)::numeric, 2) FROM game_lock_signal
+    "lock_bar_sums": """SELECT season_id, count(*), round(sum(lock_bar)::numeric, 2) FROM game_lock_signal
                         WHERE season_id < '22026' GROUP BY 1 ORDER BY 1""",
     "weeks_1_2_locks": f"""SELECT week_number, roster_id, slot, player_name, game_id, round(fantasy_score::numeric, 2) FROM nba_lock_decisions
                            WHERE league_id = {LEAGUE} AND week_number IN (1, 2) ORDER BY 1, 2, 3""",

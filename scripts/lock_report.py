@@ -402,7 +402,7 @@ def main():
           " HOLD/PASS rows = the fitted below-bar curve (tier and games left). The signal itself comes from Score vs Bar.")
     if not rate_ok:
         print("NOTE: view nba_lock_win_rate not found, so LOCK rows still show the old curve value (not meaningful for locks)."
-              " Create it: psql -d postgres -f schema/lock_views.sql")
+              " Create it: psql -d two_words -f schema/lock_views.sql")
 
 
 if __name__ == "__main__":

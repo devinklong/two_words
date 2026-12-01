@@ -125,7 +125,7 @@ def upsert_transactions(cur, league_id, rounds):
 
 def snapshot_points(cur, league_id, weeks):
     """Keep a change-log of Sleeper's own points per roster and week: a row only when the value (or the lineup) differs from the last
-    row. Nothing scores from this table; infer_locks.py reads it to work out which games a manager locked. -> (checked, inserted)."""
+    row. Nothing scores from this table; locks.py infer reads it to work out which games a manager locked. -> (checked, inserted)."""
     checked = inserted = 0
     for week in weeks:
         for m in get(f"/league/{league_id}/matchups/{week}") or []:
@@ -382,7 +382,7 @@ def match_nba_game(cur, season_id, teams, home, away, day):
 def cmd_flags(args):
     """The query matchup_legs_raw returns, per roster, the nine starters and starters_games: {sleeper player: sleeper game} for each
     starter the manager explicitly locked. A starter not listed is not locked (at week end Sleeper banks his last game for him).
-    Sleeper's game ids are not NBA ids, so each is matched to team_schedule. infer_locks.py turns the flags into nba_lock_decisions."""
+    Sleeper's game ids are not NBA ids, so each is matched to team_schedule. locks.py infer turns the flags into nba_lock_decisions."""
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("""CREATE TABLE IF NOT EXISTS sleeper_game_map (

@@ -164,7 +164,7 @@ def upsert_schedule(conn, df):
 def sync_weekly_effective(conn):
     """Copy any game_logs row missing from game_fantasy_scores_weekly_effective (INSERT, then UPDATE of recent rows whose
     schedule counts changed). The .sql file holds the logic; only the part above its first divider is the sync."""
-    path = os.path.join(os.path.dirname(__file__), "..", "schema", "tables", "sync_game_fantasy_scores_weekly_effective.sql")
+    path = os.path.join(os.path.dirname(__file__), "..", "schema", "sync_weekly_effective.sql")
     cur = conn.cursor()
     cur.execute("SELECT COUNT(*) FROM game_fantasy_scores_weekly_effective")
     before = cur.fetchone()[0]
