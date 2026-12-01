@@ -201,7 +201,7 @@ WHERE season_id = %s ORDER BY checked_at DESC LIMIT 1
 
 REBUILD = (
     "    psql -d two_words -c \"DELETE FROM game_fantasy_scores_weekly_effective WHERE game_date >= '2026-11-30'\"\n"
-    "    python scripts/sync_game_fantasy_scores_weekly_effective.py\n"
+    "    psql -d two_words -f schema/sync_weekly_effective.sql\n"
     "  (adjust the date to the earliest week that contains a newly added game)"
 )
 

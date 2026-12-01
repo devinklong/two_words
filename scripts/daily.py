@@ -157,7 +157,7 @@ def run_once(cmd, log):
 def run_step(name, cmd, retry, log, heal_players=False):
     """heal_players: for the game-log loader. That script exits 0 even when a game fails, so
     scan its output; if a game failed on an unknown player_id (a rookie missing from
-    nba_players), add the player via add_player_by_id.py and re-run, up to MAX_HEAL_ROUNDS.
+    nba_players), add the player via ingest_nba.py players IDS and re-run, up to MAX_HEAL_ROUNDS.
     Any 'game(s) failed' left over counts as a FAIL."""
     attempts = 2 if retry else 1
     start = time.time()

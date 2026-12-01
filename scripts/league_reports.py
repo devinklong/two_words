@@ -120,7 +120,7 @@ def cmd_standings(args):
                 bad.append(f"{names.get(rid, rid)}: ours {s['w']}-{s['l']}-{s['t']} PF {s['pf']:.2f} PA {s['pa']:.2f}, "
                            f"Sleeper {ow}-{ol}-{ot} PF {opf:.2f} PA {opa:.2f}")
         if bad:
-            print("standings check: our standings differ from Sleeper's official ones (run scripts/standings.py for the games):")
+            print("standings check: our standings differ from Sleeper's official ones (run league_reports.py standings for the games):")
             print("\n".join("  " + b for b in bad))
             raise SystemExit(1)
         print(f"standings check: all {len(stats)} records, PF and PA match Sleeper (weeks {min(closed)}-{max(closed)})")
