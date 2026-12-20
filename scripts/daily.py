@@ -100,6 +100,8 @@ def build_steps(game_date, season_id, week, run_crosswalk, lookback=2):
         ("fantasy_weeks (additive)", [*PSQL, "-f", "schema/fantasy_weeks.sql"], False),
         ("load players (static list)", [PY, "scripts/ingest_nba.py", "players"], False),
         ("game logs", [PY, "scripts/ingest_nba.py", "games", *window], True),
+        # a closed week that does not reconcile may hold an NBA correction made after the lookback above: re-load that week once
+        ("re-pull weeks that do not reconcile", [PY, "scripts/locks.py", "repull", "--season-id", sid], False),
         ("technical/flagrant foul scan", [PY, "scripts/backfill_nba.py", "fouls", "--season-id", sid], True),
         # Sleeper scores from its own foul counts; where they differ from the NBA play-by-play, Sleeper's count is the one that scores
         ("align foul counts with Sleeper", [PY, "scripts/verify.py", "fouls", "--season-id", sid, "--apply"], True),
