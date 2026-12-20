@@ -37,6 +37,8 @@ TOL = 0.01
 BUFFER_DAYS = 2
 REFRESH_TOTALS_DAYS = 1   # Sleeper's final total is re-read only until the day after the week ends, then kept as recorded
 REFINALIZE_DAYS = 7   # a closed week is re-derived for this many days: the NBA corrects box scores and Sleeper's totals move
+# Past that window a week is re-derived only while a team in it does not reconcile (see unreconciled_weeks): a late NBA stat
+# correction (week 3, 12/01: an assist taken off Peterson, 22 days after the week closed) then explains itself on the next run.
 
 
 def match_game(points, games):
@@ -482,6 +484,16 @@ def finalize_week(cur, args, league, week, games, last_starters, xw, closed_week
     return written
 
 
+def unreconciled_weeks(cur, league, season_id):
+    """Closed weeks in which some team's locked games do not add up to Sleeper's total (nba_week_reconciliation.reconciled is false)."""
+    cur.execute("SELECT to_regclass('nba_week_reconciliation')")
+    if cur.fetchone()[0] is None:
+        return set()
+    cur.execute("""SELECT DISTINCT week_number FROM nba_week_reconciliation
+                   WHERE league_id = %s AND season_id = %s AND reconciled IS NOT TRUE""", (league, season_id))
+    return {w for (w,) in cur.fetchall()}
+
+
 def cmd_infer(args):
     force_refinalize = args.refinalize
     conn = get_connection()
@@ -502,6 +514,7 @@ def cmd_infer(args):
         raise SystemExit("--recheck only works with --dry-run (it would overwrite nothing, but it would print locks already recorded)")
     now = datetime.now(timezone.utc)
     total = 0
+    broken = unreconciled_weeks(cur, league, args.season_id)
     for week, week_end in weeks.items():
         cur.execute("""SELECT player_id, game_id, game_date, fantasy_score FROM game_fantasy_scores_weekly_effective
                        WHERE season_id = %s AND week_number = %s""", (args.season_id, week))
@@ -554,7 +567,9 @@ def cmd_infer(args):
                 record(cur, league, roster, args.season_id, week, slot, r["pid"], r["nba"], name, g, "sleeper_frozen")
         if week_over:
             days_over = (now.date() - week_end).days
-            args.refinalize = force_refinalize or days_over <= REFINALIZE_DAYS
+            args.refinalize = force_refinalize or days_over <= REFINALIZE_DAYS or week in broken
+            if week in broken and days_over > REFINALIZE_DAYS:
+                print(f"  week {week}: a team does not reconcile; re-deriving this closed week")
             args.refresh_totals = force_refinalize or days_over <= REFRESH_TOTALS_DAYS
             total += finalize_week(cur, args, league, week, games, last_starters, xw, closed_weeks, found, per_slot, week_end)
     if not args.dry_run:
