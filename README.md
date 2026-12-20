@@ -8,11 +8,11 @@ A Python + PostgreSQL pipeline that turns NBA game logs into a **LOCK / HOLD / P
 
 A score is compared with the player's own ceiling, not a flat league bar: `lock_bar = GREATEST(35, mean + 0.5 * stddev)`. At or above the bar is LOCK. Below it, PASS if no games remain that week, otherwise HOLD. The chance that locking now is the right call comes from history for LOCK rows (`nba_lock_win_rate`) and from a fitted curve for HOLD/PASS rows (`percentage_to_lock`). The roster lens (`lineup.py`) adds what your other players can still score. Full chain and every test behind it: [docs/methodology.md](docs/methodology.md).
 
-## Status (Nov 2026)
+## Status (Dec 2026)
 
 - Live for the 2026-27 season, fully automated: `scripts/daily.py` runs every morning and hourly on game nights (launchd), loads games, checks them against independent sources, reads Sleeper's lock flags and reports problems with a Mac notification.
 - Lock bar calibrated with a train/validate backtest (floor 35, multiplier 0.5, edge over a naive rule about +1.7 per player-week on both). Team-level context (pace, ratings, home/away) was tested exhaustively and rejected. Position-based scoring was investigated and its findings are logged, not wired in. See [docs/findings.md](docs/findings.md).
-- Refactor under way (Nov 2026): 123 Python files became about 15 scripts, 69 SQL files became six. Tag `pre-refactor` is the old layout.
+- Refactor complete (Dec 2026): 123 Python files became 13 scripts, 69 SQL files became six, 15 docs became six, and the project has its own database, `two_words`. Tag `pre-refactor` is the old layout.
 
 ## Layout
 

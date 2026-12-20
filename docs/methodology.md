@@ -72,6 +72,7 @@ The chain of math behind the lock calculator, the decisions that shaped it, ever
 - **Injury feed over-counted (11/2).** 2,132 players marked injured because `status` codes were read as health; only `injury_status` counts (115 after the fix).
 - **Preseason games entered game_logs (11/4).** A 20-day lookback reached the preseason; 747 rows deleted.
 - **Absence history first cut misleading.** Two-way and G League absences look like injuries; the view carries average minutes and `is_rotation`.
+- **Late NBA correction on a closed week (found 12/20).** On 12/1 the NBA took an assist off Peterson (week 3, roster 3), 22 days after the week closed. The week-closing solve only re-derived weeks for 7 days, so `explained_diff` stayed 0 and week 3 sat RED. Fix: a closed week with a team that does not reconcile is re-derived on every run, against the stored total, until the correction explains the gap.
 - **Refactor note (11/2026).** After the first sandbox rebuild, weeks 1-2 player scores moved by 2.0 each (a technical/flagrant foul difference). Live failed the same check and sandbox data equalled live, so it was not a regression; the golden record was re-recorded. The `lock_win_rate` golden check was dropped because the view includes the live season.
 
 ## 5. Work list

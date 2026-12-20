@@ -57,7 +57,7 @@ One line per area, GREEN / YELLOW / RED; exit 1 only on RED. `--notify` shows a 
 
 ## Week end (Monday morning)
 
-The morning run repeats this for 7 days after a week closes, but read it once: `python scripts/locks.py infer --week N --refinalize`. Flagged slots are fixed; unflagged slots take the player's last game; every team's nine slots must add to Sleeper's final total (`fpts`) or the gap must be a logged NBA correction. When one will not add up: `locks.py infer --week N --dry-run` prints a "why" per slot. Older weeks are never re-derived (a week's total is Sleeper's season total minus earlier weeks), so only the stored value is valid once a later week has closed.
+The morning run repeats this for 7 days after a week closes, and for any older closed week in which a team still does not reconcile (a late NBA correction; it uses the stored total, see methodology), but read it once: `python scripts/locks.py infer --week N --refinalize`. Flagged slots are fixed; unflagged slots take the player's last game; every team's nine slots must add to Sleeper's final total (`fpts`) or the gap must be a logged NBA correction. When one will not add up: `locks.py infer --week N --dry-run` prints a "why" per slot. Older weeks never re-read Sleeper's total (a week's total is Sleeper's season total minus earlier weeks), so only the stored value is valid once a later week has closed; they are re-derived against that stored total only while a team does not reconcile.
 
 When the league changes a total by hand (commissioner ruling): `python scripts/locks.py ruling --week 2 --roster 2 --total 375.75 --note "<reason>" [--dry-run]`. It stores Sleeper's current total, marks the team `ruling`, and records the gap to the NBA-truth locks as `explained_diff`. The week-end solve skips ruled teams. (Week 2, roster 2: Walker was dropped by a waiver claim before the week closed, Sleeper showed 348.65, then the league restored the win at 375.75; locks 370.35, ruling +5.40.)
 
@@ -83,6 +83,6 @@ When the league changes a total by hand (commissioner ruling): `python scripts/l
 - Commissioner rulings are still recorded by hand (`locks.py ruling`). They should be detected automatically from Sleeper's total vs the proven locks.
 - Week-closing checks: write the Monday review as a `verify.py` step that fails loudly (every team proven or ruled, no unmatched flags) so nobody has to read the output.
 - Portis Jr. double technical (game 0022600104) is unresolved by the scan. NBA corrections later than the lookback window are not picked up.
-- Run the live (non-sandbox) `python scripts/daily.py run --date 2026-11-27` once after cutover so the live database catches up on the schedule gate.
+- The old NBA tables in the shared `postgres` database are a fallback. After a few clean morning runs: back up with `pg_dump`, then drop them (never touch `eredivisie_scout` or the `data_sci` schema).
 - `backfill_nba.py team-stats` and `season` are untested since the refactor.
 - Weekly: spot-check Sleeper points against the app. Season end: re-verify, back up. Watch the 20-game bootstrap flip.
