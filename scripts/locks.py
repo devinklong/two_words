@@ -6,6 +6,7 @@
     python scripts/locks.py record --list [--week N]          what is recorded for the week
     python scripts/locks.py record --remove PG [--week N]     undo a mistaken record
     python scripts/locks.py corrections                       store what NBA stat corrections changed (the score BEFORE the correction)
+    python scripts/locks.py repull [--season-id S] [--every-days 3] [--dry-run]   re-load the games of a closed week that does not reconcile
     python scripts/locks.py ruling --week 2 --roster 2 --total 375.75 --note "restored W after waiver drop" [--dry-run]
 
 A lock is one player's score from one game, frozen into one lineup slot for the fantasy week. Sleeper's matchup points DRIFT (an
@@ -23,6 +24,9 @@ the week waits for the next daily run.
 import argparse
 import itertools
 import json
+import os
+import subprocess
+import sys
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from urllib.request import urlopen
@@ -820,6 +824,51 @@ def cmd_ruling(args):
     print("recorded")
     cur.close(); conn.close()
 
+# --- repull: a closed week that does not reconcile may hold a stat the NBA corrected after the daily lookback window ---
+# The daily load re-pulls only the last few days (10 on Mondays), so a correction made weeks later is never seen and the team
+# sits RED with no explanation. Before anyone calls the gap a league ruling, re-load that week's games from the NBA: a changed stat
+# lands in game_log_changes, `corrections` turns it into a before/after score, and `infer` explains the gap. A team that still does
+# not reconcile afterwards is not a missed correction. Each week is re-pulled at most once per --every-days.
+
+REPULL_DDL = """CREATE TABLE IF NOT EXISTS week_repull_log (
+    season_id text NOT NULL, week_number integer NOT NULL, repulled_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (season_id, week_number))"""
+
+
+def cmd_repull(args):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute(REPULL_DDL)
+    cur.execute("SELECT to_regclass('nba_week_reconciliation')")
+    if cur.fetchone()[0] is None:
+        print("nba_week_reconciliation does not exist yet; nothing to re-pull.")
+        return conn.close()
+    cur.execute("""SELECT DISTINCT w.week_number, w.week_start_date, w.week_end_date
+                   FROM nba_week_reconciliation r
+                   JOIN fantasy_weeks w ON w.season_id = r.season_id AND w.week_number = r.week_number
+                   LEFT JOIN week_repull_log l ON l.season_id = r.season_id AND l.week_number = r.week_number
+                   WHERE r.season_id = %s AND r.reconciled IS NOT TRUE AND w.week_end_date < CURRENT_DATE
+                     AND (l.repulled_at IS NULL OR l.repulled_at < now() - make_interval(days => %s))
+                   ORDER BY w.week_number""", (args.season_id, args.every_days))
+    todo = cur.fetchall()
+    if not todo:
+        print("every closed week reconciles, or was re-pulled recently; nothing to re-pull.")
+        return conn.close()
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ingest_nba.py")
+    for week, start, end in todo:
+        print(f"week {week}: a team does not reconcile; re-pulling games {start} to {end}" + (" (dry run)" if args.dry_run else ""))
+        if args.dry_run:
+            continue
+        done = subprocess.run([sys.executable, script, "games", str(start), str(end)])
+        if done.returncode != 0:
+            print(f"  week {week}: the re-pull failed (exit {done.returncode}); it will be tried again on the next run")
+            continue
+        cur.execute("""INSERT INTO week_repull_log (season_id, week_number) VALUES (%s, %s)
+                       ON CONFLICT (season_id, week_number) DO UPDATE SET repulled_at = now()""", (args.season_id, week))
+        conn.commit()
+    cur.close(); conn.close()
+
+
 # --- command line ---
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -844,6 +893,11 @@ def main():
     p.add_argument("--force", action="store_true")
     p.set_defaults(fn=cmd_record)
     sub.add_parser("corrections", help="store the score before the NBA's stat corrections").set_defaults(fn=cmd_corrections)
+    p = sub.add_parser("repull", help="re-load the games of a closed week that does not reconcile, to catch a late NBA correction")
+    p.add_argument("--season-id", default="22026")
+    p.add_argument("--every-days", type=int, default=3, help="do not re-pull the same week more often than this")
+    p.add_argument("--dry-run", action="store_true")
+    p.set_defaults(fn=cmd_repull)
     p = sub.add_parser("ruling", help="record a commissioner change to a team's week total")
     p.add_argument("--season-id", default="22026")
     p.add_argument("--week", type=int, required=True)
