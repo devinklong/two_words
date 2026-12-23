@@ -40,6 +40,7 @@ SLOT_ORDER = ["PG", "SG", "G", "SF", "PF", "F", "C", "UTIL1", "UTIL2"]
 TOL = 0.01
 BUFFER_DAYS = 2
 REFRESH_TOTALS_DAYS = 1   # Sleeper's final total is re-read only until the day after the week ends, then kept as recorded
+ROUNDING_CENTS = 1   # Sleeper's total may sit this far UNDER the exact sum of the locked scores (see finalize_week)
 REFINALIZE_DAYS = 7   # a closed week is re-derived for this many days: the NBA corrects box scores and Sleeper's totals move
 # Past that window a week is re-derived only while a team in it does not reconcile (see unreconciled_weeks): a late NBA stat
 # correction (week 3, 12/01: an assist taken off Peterson, 22 days after the week closed) then explains itself on the next run.
@@ -451,6 +452,17 @@ def finalize_week(cur, args, league, week, games, last_starters, xw, closed_week
                     explained = sum(ext_orig[i][j] or 0 for i, j in enumerate(sol2))
                     changed = [names[i][2] for i, j in enumerate(sol2) if ext_orig[i][j]]
                     note_extra = f"; Sleeper credited the pre-correction score for {', '.join(changed)} ({explained / 100:+.2f})"
+
+        if st == "no_match":
+            # Every stored score is a multiple of 0.05, so any exact sum is too. Sleeper keeps a team's total as a float and shows it
+            # cut (not rounded) to hundredths, so a sum of 436.90 can come back as 436.89 (week 9, roster 9: 436.89 against 436.90, and
+            # the season total still added up). Accept a total one cent UNDER the sum, never over, and only when exactly one
+            # combination of games gives it; the gap is stored as explained_diff, not hidden.
+            sol3, st3, _ = choose_solution(cands, target + ROUNDING_CENTS, priors, offsets=(0,))
+            if sol3 is not None and st3 == "unique":
+                sol, st, off = sol3, "unique", 0
+                explained = -ROUNDING_CENTS
+                note_extra = f"; Sleeper's total is {ROUNDING_CENTS / 100:.2f} under the exact sum (it cuts the total to hundredths)"
 
         label = {"unique": "unique match", "multi": "several exact matches, closest to evidence chosen",
                  "ambiguous": "AMBIGUOUS: several equal matches", "offset": f"matched after a {off/100:.2f} scoring offset",
