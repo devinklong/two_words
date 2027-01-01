@@ -7,6 +7,7 @@
     python scripts/locks.py record --remove PG [--week N]     undo a mistaken record
     python scripts/locks.py corrections                       store what NBA stat corrections changed (the score BEFORE the correction)
     python scripts/locks.py repull [--season-id S] [--every-days 3] [--dry-run]   re-load the games of a closed week that does not reconcile
+    python scripts/locks.py player-scores [--season-id S] [--dry-run]   fill player_scores from the proven locks of every closed, reconciled week
     python scripts/locks.py ruling --week 2 --roster 2 --total 375.75 --note "restored W after waiver drop" [--dry-run]
 
 A lock is one player's score from one game, frozen into one lineup slot for the fantasy week. Sleeper's matchup points DRIFT (an
@@ -885,6 +886,38 @@ def cmd_repull(args):
     cur.close(); conn.close()
 
 
+# --- player-scores: the points each starter counted, per team-week, from the locks proven against Sleeper's totals ---
+# Sleeper's own per-player numbers drift (even for a finished week), so this table is NOT read from the Sleeper API. A closed week whose
+# every team reconciles has nine proven locks per team; each lock's NBA-verified score is what that player counted for his team that week.
+# Weeks that are still open, or that do not reconcile yet, are skipped and filled by a later run. Rows only change when the score changes.
+
+def cmd_player_scores(args):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""INSERT INTO player_scores (league_id, week, roster_id, sleeper_player_id, points)
+                   SELECT d.league_id, d.week_number, d.roster_id, d.sleeper_player_id, d.fantasy_score
+                   FROM nba_lock_decisions d
+                   JOIN fantasy_weeks w ON w.season_id = d.season_id AND w.week_number = d.week_number
+                   WHERE d.season_id = %s AND w.week_end_date < CURRENT_DATE AND d.sleeper_player_id IS NOT NULL
+                     AND NOT EXISTS (SELECT 1 FROM nba_week_reconciliation r
+                                     WHERE r.league_id = d.league_id AND r.season_id = d.season_id AND r.week_number = d.week_number
+                                       AND r.reconciled IS NOT TRUE)
+                   ON CONFLICT (league_id, week, roster_id, sleeper_player_id)
+                   DO UPDATE SET points = EXCLUDED.points, synced_at = now()
+                   WHERE player_scores.points IS DISTINCT FROM EXCLUDED.points""", (args.season_id,))
+    changed = cur.rowcount
+    cur.execute("""SELECT week, count(*) FROM player_scores p JOIN sleeper_leagues l ON l.league_id = p.league_id
+                   WHERE l.season = %s GROUP BY week ORDER BY week""", (args.season_id[1:],))
+    have = cur.fetchall()
+    print(f"player_scores: {changed} row(s) {'would be ' if args.dry_run else ''}added or changed; "
+          f"season {args.season_id[1:]} now holds weeks " + (", ".join(f"{w} ({n})" for w, n in have) or "none"))
+    if args.dry_run:
+        conn.rollback()
+    else:
+        conn.commit()
+    cur.close(); conn.close()
+
+
 # --- command line ---
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -914,6 +947,10 @@ def main():
     p.add_argument("--every-days", type=int, default=3, help="do not re-pull the same week more often than this")
     p.add_argument("--dry-run", action="store_true")
     p.set_defaults(fn=cmd_repull)
+    p = sub.add_parser("player-scores", help="fill player_scores from the proven locks of closed, reconciled weeks")
+    p.add_argument("--season-id", default="22026")
+    p.add_argument("--dry-run", action="store_true")
+    p.set_defaults(fn=cmd_player_scores)
     p = sub.add_parser("ruling", help="record a commissioner change to a team's week total")
     p.add_argument("--season-id", default="22026")
     p.add_argument("--week", type=int, required=True)

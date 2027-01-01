@@ -120,6 +120,7 @@ def build_steps(game_date, season_id, week, run_crosswalk, lookback=2):
         ("sleeper injury status", [PY, "scripts/ingest_sleeper.py", "status"], False),
         ("sleeper lock flags", [PY, "scripts/ingest_sleeper.py", "flags", "--season-id", sid], False),
         ("infer locks from sleeper snapshots", [PY, "scripts/locks.py", "infer", "--season-id", sid], False),
+        ("fill player_scores from proven locks", [PY, "scripts/locks.py", "player-scores", "--season-id", sid], False),
         ("standings vs Sleeper", [PY, "scripts/league_reports.py", "standings", "--check"], False),
         ("independent verify", [PY, "scripts/verify.py", "live", *wk], False),
         # --- current teams, then the report smoke tests (output goes to the log)
@@ -142,7 +143,7 @@ MAX_HEAL_ROUNDS = 5
 LITE_STEPS = {"game logs", "audit game logs", "view nba_week_reconciliation (additive)", "health summary", "technical/flagrant foul scan",
               "align foul counts with Sleeper", "apply foul penalties to stored scores", "log score corrections", "sleeper crosswalk",
               "sleeper sync", "table nba_lock_decisions (additive)", "refresh scores saved in nba_lock_decisions", "sleeper lock flags",
-              "infer locks from sleeper snapshots", "standings vs Sleeper"}
+              "infer locks from sleeper snapshots", "fill player_scores from proven locks", "standings vs Sleeper"}
 
 
 # --- run: execute a step, heal unknown rookies, retry ---
