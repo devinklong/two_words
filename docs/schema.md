@@ -56,6 +56,7 @@ Rectangles are stored tables, rounded shapes are views, hexagons are scripts. Th
 - `nba_lock_decisions`: one row per team-week-slot (player, game, score, and a `source` such as `sleeper_flag`, `checksum`, `manual`, `ruling` or `unverified`).
 - `sleeper_leagues`, `sleeper_rosters`, `sleeper_users`, `sleeper_matchups`, `sleeper_transactions`: keyed by `league_id` (rosters and users are current state only). `sleeper_player_crosswalk(sleeper_player_id -> nba_player_id)` with `sleeper_player_fantasy_positions`. `sleeper_matchup_points_snapshots` is an append-only change log used only to infer locks.
 - `nba_player_current_team`, `nba_player_exclusions`.
+- `player_scores(league_id, week, roster_id, sleeper_player_id)` PK; FK to `sleeper_leagues`: each player's points per league, week and roster. Loaded once (8/24/2026, moved here from the old `postgres` database); static history, no current script refreshes it.
 
 ## Regenerating the constraint list
 
