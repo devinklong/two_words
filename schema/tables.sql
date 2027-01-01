@@ -385,7 +385,7 @@ CREATE TABLE IF NOT EXISTS sleeper_player_fantasy_positions (
 );
 
 -- player_scores: each player's points per league, week and roster. Loaded once (8/24/2026) from the old postgres database;
--- static history, no current script refreshes it.
+-- filled by locks.py player-scores (daily step).
 CREATE TABLE IF NOT EXISTS player_scores (
     league_id text NOT NULL REFERENCES sleeper_leagues(league_id),
     week integer NOT NULL,
