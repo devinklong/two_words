@@ -383,3 +383,16 @@ CREATE TABLE IF NOT EXISTS sleeper_player_fantasy_positions (
     CONSTRAINT sleeper_player_fantasy_positions_pkey PRIMARY KEY (sleeper_player_id, "position"),
     CONSTRAINT sleeper_player_fantasy_positions_sleeper_player_id_fkey FOREIGN KEY (sleeper_player_id) REFERENCES sleeper_player_crosswalk(sleeper_player_id) ON DELETE CASCADE
 );
+
+-- player_scores: each player's points per league, week and roster. Loaded once (8/24/2026) from the old postgres database;
+-- static history, no current script refreshes it.
+CREATE TABLE IF NOT EXISTS player_scores (
+    league_id text NOT NULL REFERENCES sleeper_leagues(league_id),
+    week integer NOT NULL,
+    roster_id integer NOT NULL,
+    sleeper_player_id text NOT NULL,
+    points numeric NOT NULL,
+    synced_at timestamp without time zone NOT NULL DEFAULT now(),
+    PRIMARY KEY (league_id, week, roster_id, sleeper_player_id)
+);
+CREATE INDEX IF NOT EXISTS idx_player_scores_league_week ON player_scores (league_id, week);
